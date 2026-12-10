@@ -691,29 +691,26 @@ def add_model(
 					# 5. Flip U or V across the center of the quad.
 					# 6. Scale V if the texture is taller than the width, such that
 					#    U and V will be the same size (a square).
+					U, V = 0, 1
 
+					# Auto-calculate proportional UVs (0-16 scale) based on element bounds
 					if uv_coords is None:
-						# Auto-calculate proportional UVs (0-16 scale) based on element bounds
-						# MC UV convention: (u_min, v_min, u_max, v_max). V is measured from 0 at the top.
 						if face_name in (NORTH_DIR, SOUTH_DIR):
-							# U maps to X, V maps to Y (height). V is 16-Y (flipped V for MC texture coords).
 							uv_coords = [f_bounds[0], 16 - t_bounds[1], t_bounds[0], 16 - f_bounds[1]]
 						elif face_name in (WEST_DIR, EAST_DIR):
-							# U maps to Z, V maps to Y (height). V is 16-Y (flipped V for MC texture coords).
 							uv_coords = [f_bounds[2], 16 - t_bounds[1], t_bounds[2], 16 - f_bounds[1]]
 						elif face_name in (UP_DIR, DOWN_DIR):
-							# U maps to X, V maps to Z (depth).
 							uv_coords = [f_bounds[0], f_bounds[2], t_bounds[0], t_bounds[2]]
 						else:
 							env.log(f"Unknown face direction '{face_name}'. Defaulting UV mapping")
 							uv_coords = [0, 0, 16, 16]
 
-					# = UV Corner Definition =
-					# Convert MC UV (0-16) to Blender UV (0-1) and flip V accordingly.
-					u_min = uv_coords[0] / 16
-					u_max = uv_coords[2] / 16
-					v_max = 1 - (uv_coords[1] / 16) # Blender Top V
-					v_min = 1 - (uv_coords[3] / 16) # Blender Bottom V
+					# Reshape the array so it looks like:
+					# [[u_min, v_max],
+					#  [u_max, v_min]]
+					normalized_uvs = np.array(uv_coords, dtype=np.float64).reshape((2, 2)) / 16.0
+					normalized_uvs[:, V] = 1.0 - normalized_uvs[:, V]
+					(u_min, v_max), (u_max, v_min) = normalized_uvs
 
 					# Define the four corners
 					p_TL = (u_min, v_max)  # Top Left
@@ -779,7 +776,6 @@ def add_model(
 					uvs = np.roll(uvs, -uv_idx, axis=0)
 
 					# Flip axis per-face
-					U, V = 0, 1
 					center = uvs.mean(axis=0)
 					if face_name in (NORTH_DIR, WEST_DIR):
 					  uvs[:, U] = center[U] - (uvs[:, U] - center[U])
