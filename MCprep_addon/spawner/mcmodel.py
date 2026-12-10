@@ -593,7 +593,7 @@ def add_model(
 			elif not isinstance (rescale, bool):
 				raise ModelException(f"Rotatio rescale invalid: {rescale}")
 
-			element = add_element(f_bounds, t_bounds, origin, axis, angle, rescale)
+			element = add_element(f_bounds, t_bounds, Vector(origin), axis, angle, rescale)
 			verts = [bm.verts.new(v) for v in element[0]]  # add a new vert
 
 			faces = e.get("faces")
