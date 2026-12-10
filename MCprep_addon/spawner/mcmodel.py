@@ -28,6 +28,7 @@ import bpy
 import bmesh
 from bpy.types import Context, Material
 from bpy_extras.io_utils import ImportHelper
+import numpy as np
 
 from ..conf import MCprepError, env, VectorType
 from .. import util
@@ -681,23 +682,15 @@ def add_model(
 					if isinstance(uv_coords, str):
 						continue
 
-					# --- UV Calculation Algorithm Overview ---
-					# Minecraft UVs use a 0-16 scale, where V=0 is the top edge (Y-max).
-					# 1. Auto-UV: Calculates UV [u_min, v_min, u_max, v_max] based on the
-					#	 element's bounding box ('from'/'to' vectors).
-					# 2. Conversion: Converts Minecraft's 0-16 UV scale to Blender's 0-1 UV
-					#	 scale. Note that the V-axis is flipped (1 - MC_V ÷ 16) to match Blender's
-					#	 convention (V=1 at the top).
-					# 3. Corner Definition: Defines the four corners (TL, TR, BR, BL) in 0-1 Blender
-					#	 UV space.
-					# 4. Base Ordering: Defines the initial ordering of these corners (uvs_base) for
-					#	 the specific face direction, accounting for MC's default face-to-UV mapping
-					#	 conventions.
-					# 5. Rotation: Applies the `uv_rot` (0, 90, 180, 270) by cyclically shifting the
-					#	 corner order (uvs_rot).
-					# 6. Mirroring/Flipping: Applies face-specific mirroring (X and/or Y axes) to correct
-					#	 orientation between MC model format and Blender's mesh structure.
-					# ---------------------------------------
+					# Auto-UV Calculation
+					# 1. Calculate in-game UVs based on `from` and `to` vectors.
+					# 2. Normalize from the 0-16 scale (MC) to 0-1 scale (Blender).
+					# 3. Construct quad defining UVs.
+					# 4. Rotate UVs based on uv_rot. To be specific, we divide by
+					#    90 to determine how many places we need to shift elements.
+					# 5. Flip U or V across the center of the quad.
+					# 6. Scale V if the texture is taller than the width, such that
+					#    U and V will be the same size (a square).
 
 					if uv_coords is None:
 						# Auto-calculate proportional UVs (0-16 scale) based on element bounds
@@ -719,8 +712,8 @@ def add_model(
 					# Convert MC UV (0-16) to Blender UV (0-1) and flip V accordingly.
 					u_min = uv_coords[0] / 16
 					u_max = uv_coords[2] / 16
-					v_max = 1 - (uv_coords[1] / 16)	 # Blender Top V
-					v_min = 1 - (uv_coords[3] / 16)	 # Blender Bottom V
+					v_max = 1 - (uv_coords[1] / 16) # Blender Top V
+					v_min = 1 - (uv_coords[3] / 16) # Blender Bottom V
 
 					# Define the four corners
 					p_TL = (u_min, v_max)  # Top Left
@@ -729,17 +722,17 @@ def add_model(
 					p_BL = (u_min, v_min)  # Bottom Left
 
 					# Face-specific base ordering (maps Tex-corners -> face loop positions)
-					if face_name == UP_DIR:	 # Y+ (V-flip and U-flip)
+					if face_name == UP_DIR: # Y+ (V-flip and U-flip)
 						uvs_base = [p_TR, p_TL, p_BL, p_BR]
-					elif face_name == DOWN_DIR:	 # Y- (V-flip and U-flip)
+					elif face_name == DOWN_DIR: # Y- (V-flip and U-flip)
 						uvs_base = [p_BL, p_BR, p_TR, p_TL]
 					elif face_name == NORTH_DIR:  # Z- (V-flip)
 						uvs_base = [p_TL, p_TR, p_BR, p_BL]
 					elif face_name == SOUTH_DIR:  # Z+ (V-flip and U-flip)
 						uvs_base = [p_BR, p_BL, p_TL, p_TR]
-					elif face_name == EAST_DIR:	 # X+ (V-flip and U-flip)
+					elif face_name == EAST_DIR: # X+ (V-flip and U-flip)
 						uvs_base = [p_BR, p_BL, p_TL, p_TR]
-					elif face_name == WEST_DIR:	 # X- (V-flip)
+					elif face_name == WEST_DIR: # X- (V-flip)
 						uvs_base = [p_TL, p_TR, p_BR, p_BL]
 					else:
 						# Default fallback (should not happen, just in case though)
@@ -781,103 +774,30 @@ def add_model(
 					if face_mat == "#overlay":
 						bmesh.ops.translate(bm, verts=face.verts, vec=0.0025 * face.normal)
 
-					# Apply rotation shift (uv_idx) with bounds check
-					uvs_rot = []
-					if uvs_base and len(uvs_base) > 0:
-						uvs_rot = [uvs_base[(k + uv_idx) % len(uvs_base)] for k in range(len(uvs_base))]
-					else:
-						env.log("Warning: Empty uvs_base, skipping UV rotation.")
+					# Apply rotation shift
+					uvs = np.array(uvs_base, dtype=np.float64)
+					uvs = np.roll(uvs, -uv_idx, axis=0)
 
-					# Mirror axis per-face (to fix convention mismatches)
-					mirror_axis = None
-					if face_name in (NORTH_DIR, WEST_DIR, DOWN_DIR):
-						mirror_axis = "Y"
+					# Flip axis per-face
+					U, V = 0, 1
+					center = uvs.mean(axis=0)
+					if face_name in (NORTH_DIR, WEST_DIR):
+					  uvs[:, U] = center[U] - (uvs[:, U] - center[U])
 					elif face_name in (EAST_DIR, SOUTH_DIR):
-						mirror_axis = "X"
+						uvs[:, V] = center[V] - (uvs[:, V] - center[V])
 
-					# If mirroring, get UV island median and mirror around point.
-					if mirror_axis is not None:
-						mx = sum(p[0] for p in uvs_rot) / len(uvs_rot)
-						my = sum(p[1] for p in uvs_rot) / len(uvs_rot)
-						uvs_final = []
-						for (x, y) in uvs_rot:
-							if mirror_axis == "X":
-								nx = 2 * mx - x		# mirror horizontally
-								ny = y
-							else:
-								nx = x
-								ny = 2 * my - y		  # mirror vertically
-							uvs_final.append((nx, ny))
-					else:
-						uvs_final = uvs_rot
-
-					# For cardinal faces (north/south/east/west) mirror over both axes
-					if face_name in (NORTH_DIR, SOUTH_DIR, EAST_DIR, WEST_DIR):
-						mx = sum(p[0] for p in uvs_final) / len(uvs_final)
-						my = sum(p[1] for p in uvs_final) / len(uvs_final)
-						uvs_final = [(2 * mx - x, 2 * my - y) for x, y in uvs_final]
-
-					# Flip UV for 'down' face (V-axis flip)
-					elif face_name == DOWN_DIR:
-						mx = sum(p[0] for p in uvs_final) / len(uvs_final)
-						my = sum(p[1] for p in uvs_final) / len(uvs_final)
-						uvs_final = [(x, 2 * my - y) for (x, y) in uvs_final]
-
-					# Assign the final computed UVs to the face loops
-					if not uvs_final:
-						env.log("Warning: Empty uvs_final, skipping UV assignment for this face.")
-					else:
-						for j, loop in enumerate(face.loops):
-							# Bounds check before assignment
-							if j >= len(uvs_final):
-								env.log(f"UV index {j} out of bounds for computed UVs (size: {len(uvs_final)}). Skipping assignment.")
-								break
-
-							try:
-								_ = loop[uv_layer]
-							except KeyError:
-								env.log("Warning: UV layer not found on loop; skipping UV assignment.")
-								continue
-
-							if (j % len(uvs_final)) < 0 or (j % len(uvs_final)) >= len(uvs_final):
-								env.log(f"Error assigning UV to loop {j}: Out of Bounds")
-								continue
-							loop[uv_layer].uv = uvs_final[j % len(uvs_final)]
-
-					# Adjusting the uv scaling
-					# Check if valid material assigned to face before trying to access nodes
+					# Scale vertically if the texture is animated
 					if mat_index is not None and len(obj_mats) > mat_index:
 						mat_obj = obj_mats[mat_index]
 						if mat_obj and mat_obj.node_tree:
 							node = mat_obj.node_tree.nodes.get('Diffuse Texture')
-							# Skip if the image texture node is blank/missing
-							if node and node.image:
-								scale = 1
+							if node and node.image and node.image.size[0] < node.image.size[1]:
+								v_scale = node.image.size[0] / node.image.size[1]
+								uvs[:, V] = 1.0 - (1.0 - uvs[:, V]) * v_scale
 
-								img_size = node.image.size
-
-								if img_size[0] < img_size[1]:	# Only need to scale if image Height is smaller than Width.
-
-									scale = (img_size[0] / img_size[1])
-									face_pivot = (0, 1)	 # OpenGL UV
-									scale_factor_uv = (1, scale)
-
-									# Starts doing uv scaling from a pivot location
-									for loop in face.loops:
-										uv = loop[uv_layer].uv
-										u, v = uv
-
-										# Translate to pivot
-										translated_u = u - face_pivot[0]
-										translated_v = v - face_pivot[1]
-
-										# Scale
-										scaled_u = translated_u * scale_factor_uv[0]
-										scaled_v = translated_v * scale_factor_uv[1]
-
-										# Translate back
-										loop[uv_layer].uv = (scaled_u + face_pivot[0], scaled_v + face_pivot[1])
-
+					for loop, uv in zip(face.loops, uvs):
+						loop[uv_layer].uv = uv
+					
 				except Exception as face_exc:
 					(line, file) = env.current_line_and_file()
 					return MCprepError(Exception(), line, file, f"Error while building face {FACE_DIRECTIONS[i]}: '{face_exc}'")
