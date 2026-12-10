@@ -30,7 +30,7 @@ from bpy.types import Context, Material
 from bpy_extras.io_utils import ImportHelper
 import numpy as np
 
-from ..conf import MCprepError, env, VectorType
+from ..conf import MCprepError, env
 from .. import util
 from .. import tracking
 from ..materials import generate  # TODO: Use this module for mat gen in future
@@ -38,7 +38,7 @@ from .spawner_gizmo import draw_callback
 
 TexFace = Dict[str, Dict[str, Union[str, List[int]]]]
 
-Element = Sequence[Union[Dict[str, VectorType], TexFace]]
+Element = Sequence[Union[Dict[str, Vector], TexFace]]
 Texture = Dict[str, Union[str, Dict[str, str]]]
 
 try:
@@ -667,16 +667,9 @@ def add_model(
 
 					# uv can be rotated 0, 90, 180, or 270 degrees
 					uv_rot = d_face.get("rotation", 0)
-					
-					print("UV rotation type", type(uv_rot))
-					if not isinstance(uv_rot, str) and not isinstance(uv_rot, int):
+					if not isinstance(uv_rot, int):
 						continue
-
-					# the index of the first uv cord,
-					# the rotation is achieved by shifting the order of the uv coords
-					#
-					# Also only convert if needed, and use integer division
-					uv_idx = uv_rot // 90 if isinstance(uv_rot, int) else int(uv_rot) // 90
+					uv_idx = uv_rot // 90
 
 					uv_coords = d_face.get("uv")  # in the format [x1, y1, x2, y2]
 					if isinstance(uv_coords, str):
