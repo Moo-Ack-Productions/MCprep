@@ -18,7 +18,7 @@
 
 import os
 import json
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from math import sin, cos, radians
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union, Sequence, Set, cast
@@ -62,38 +62,39 @@ FACE_DIRECTIONS = (NORTH_DIR, SOUTH_DIR, UP_DIR, DOWN_DIR, WEST_DIR, EAST_DIR)
 # Core MC model functions and implementation
 # -----------------------------------------------------------------------------
 
+# Transformation matrix to
+# convert from MC coordinates
+# to Blender coordinates
+MC_TO_BLENDER_MATRIX = Matrix((
+	(-1.0, 0.0, 0.0, 0.0),
+	(0.0, 0.0, 1.0, 0.0),
+	(0.0, 1.0, 0.0, 0.0),
+	(0.0, 0.0, 0.0, 1.0)
+))
+
 
 class ModelException(Exception):
 	"""Custom exception type for model loading."""
 
 def rotate_around(
-	d: float,
-	pos: VectorType,
-	origin: VectorType,
+	degrees: float,
+	pos: Vector,
+	origin: Vector,
 	axis: str = 'z',
-	offset: VectorType = [8, 0, 8],
-	scale: VectorType = [0.0625, 0.0625, 0.0625]) -> VectorType:
-	r = -radians(d)
-	axis_i = ord(axis) - 120  # 'x'=0, 'y'=1, 'z'=2
-	a = pos[(1 + axis_i) % 3]
-	b = pos[(2 + axis_i) % 3]
-	c = pos[(3 + axis_i) % 3]
-	m = origin[(1 + axis_i) % 3]
-	n = origin[(2 + axis_i) % 3]
-	# this equation rotates the verticies around the origin point
-	new_pos = [0, 0, 0]
-	new_pos[(1 + axis_i) % 3] = cos(r) * (a - m) + (b - n) * sin(r) + m
-	new_pos[(2 + axis_i) % 3] = -sin(r) * (a - m) + cos(r) * (b - n) + n
-	new_pos[(3 + axis_i) % 3] = c
-	# offset and scale are applied to the vertices in the return
-	# the default offset is what makes sure the block/item is centered
-	# the default scale will match the block size of 1m/blender unit.
-	return Vector((
-		-(new_pos[0] - offset[0]) * scale[0],
-		(new_pos[2] - offset[2]) * scale[2],
-		(new_pos[1] - offset[1]) * scale[1]
-	))
-
+	offset: Vector = Vector((8, 0, 8)),
+	scale: Vector = Vector((0.0625, 0.0625, 0.0625))
+) -> Vector:
+	to_pivot_matrix = Matrix.Translation(-origin)
+	rotation_matrix = Matrix.Rotation(radians(degrees), 4, axis.upper())
+	post_rotation_shift_matrix = Matrix.Translation(origin - offset)
+	scale_matrix = Matrix.Diagonal((scale.x, scale.y, scale.z, 1.0))
+	transformation = (MC_TO_BLENDER_MATRIX 
+				   @ scale_matrix
+				   @ post_rotation_shift_matrix
+				   @ rotation_matrix
+				   @ to_pivot_matrix)
+	return transformation @ pos
+	
 def add_element(
 	elm_from: VectorType = [0, 0, 0],
 	elm_to: VectorType = [16, 16, 16],
@@ -137,7 +138,7 @@ def add_element(
 		vert[component_1] = rot_origin[component_1] + (vert[component_1] - rot_origin[component_1]) * factor
 		vert[component_2] = rot_origin[component_2] + (vert[component_2] - rot_origin[component_2]) * factor
 
-	verts = [rotate_around(rot_angle, vert, rot_origin, rot_axis) for vert in verts]
+	verts = [rotate_around(rot_angle, Vector(vert), Vector(rot_origin), rot_axis) for vert in verts]
 
 	edges: List[Tuple[int, int]] = []
 	faces: List[Tuple[int, int, int, int]] = [
