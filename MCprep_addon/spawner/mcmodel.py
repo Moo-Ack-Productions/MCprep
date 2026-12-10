@@ -665,6 +665,41 @@ def add_model(
 						else:
 							env.log(f"Failed to generate placeholder material {placeholder_name}")
 
+					# Reverse vertex order for downward faces before creation — keeps UVs intact
+					f_for_face = list(f)
+					if face_name == DOWN_DIR:
+						f_for_face = list(reversed(f_for_face))
+
+					if len(f_for_face) != 4:
+						env.log(f"Face vertex index list expected 4 elements, but got {len(f_for_face)}. Skipping face.")
+						continue
+
+					face_verts = []
+					out_of_bounds = False
+					for vert_idx in f_for_face:
+						if 0 <= vert_idx < len(verts):
+							face_verts.append(verts[vert_idx])
+						else:
+							env.log(f"Vertex index {vert_idx} is out of bounds (0 to {len(verts) - 1}). Skipping face.")
+							out_of_bounds = True
+							break  # No need to keep checking this face
+					if out_of_bounds:
+						continue
+					try:
+						face = bm.faces.new(tuple(face_verts))
+						# Only assign the material if successfully resolved/created one
+						if mat_index is not None and mat_index >= 0:
+							face.material_index = mat_index
+					except ValueError as e:
+						env.log(f"Failed to create BMesh face: {e}. Skipping.")
+						continue
+
+					face.normal_update()
+
+					# Give slight offset by normal for overlay geometry
+					if face_mat == "#overlay":
+						bmesh.ops.translate(bm, verts=face.verts, vec=0.0025 * face.normal)
+
 					# uv can be rotated 0, 90, 180, or 270 degrees
 					uv_rot = d_face.get("rotation", 0)
 					if not isinstance(uv_rot, int):
@@ -704,68 +739,24 @@ def add_model(
 					normalized_uvs = np.array(uv_coords, dtype=np.float64).reshape((2, 2)) / 16.0
 					normalized_uvs[:, V] = 1.0 - normalized_uvs[:, V]
 					(u_min, v_max), (u_max, v_min) = normalized_uvs
+					p_TL, p_TR, p_BR, p_BL = np.array([
+						[u_min, v_max],
+						[u_max, v_max],
+						[u_max, v_min],
+						[u_min, v_min],
+					], dtype=np.float64)
 
-					# Define the four corners
-					p_TL = (u_min, v_max)  # Top Left
-					p_TR = (u_max, v_max)  # Top Right
-					p_BR = (u_max, v_min)  # Bottom Right
-					p_BL = (u_min, v_min)  # Bottom Left
-
-					# Face-specific base ordering (maps Tex-corners -> face loop positions)
-					if face_name == UP_DIR: # Y+ (V-flip and U-flip)
-						uvs_base = [p_TR, p_TL, p_BL, p_BR]
-					elif face_name == DOWN_DIR: # Y- (V-flip and U-flip)
-						uvs_base = [p_BL, p_BR, p_TR, p_TL]
-					elif face_name == NORTH_DIR:  # Z- (V-flip)
-						uvs_base = [p_TL, p_TR, p_BR, p_BL]
-					elif face_name == SOUTH_DIR:  # Z+ (V-flip and U-flip)
-						uvs_base = [p_BR, p_BL, p_TL, p_TR]
-					elif face_name == EAST_DIR: # X+ (V-flip and U-flip)
-						uvs_base = [p_BR, p_BL, p_TL, p_TR]
-					elif face_name == WEST_DIR: # X- (V-flip)
-						uvs_base = [p_TL, p_TR, p_BR, p_BL]
-					else:
-						# Default fallback (should not happen, just in case though)
-						env.log(f"Used default fallback for UV base on {obj_name}")
-						uvs_base = [p_TL, p_TR, p_BR, p_BL]
-
-					# Reverse vertex order for downward faces before creation — keeps UVs intact
-					f_for_face = list(f)
-					if face_name == DOWN_DIR:
-						f_for_face = list(reversed(f_for_face))
-
-					if len(f_for_face) != 4:
-						env.log(f"Face vertex index list expected 4 elements, but got {len(f_for_face)}. Skipping face.")
-						continue
-
-					face_verts = []
-					out_of_bounds = False
-					for vert_idx in f_for_face:
-						if 0 <= vert_idx < len(verts):
-							face_verts.append(verts[vert_idx])
-						else:
-							env.log(f"Vertex index {vert_idx} is out of bounds (0 to {len(verts) - 1}). Skipping face.")
-							out_of_bounds = True
-							break  # No need to keep checking this face
-					if out_of_bounds:
-						continue
-					try:
-						face = bm.faces.new(tuple(face_verts))
-						# Only assign the material if successfully resolved/created one
-						if mat_index is not None and mat_index >= 0:
-							face.material_index = mat_index
-					except ValueError as e:
-						env.log(f"Failed to create BMesh face: {e}. Skipping.")
-						continue
-
-					face.normal_update()
-
-					# Give slight offset by normal for overlay geometry
-					if face_mat == "#overlay":
-						bmesh.ops.translate(bm, verts=face.verts, vec=0.0025 * face.normal)
+					FACE_UV_ORDER = {
+						UP_DIR: [p_TR, p_TL, p_BL, p_BR],
+						DOWN_DIR: [p_BL, p_BR, p_TR, p_TL],
+						NORTH_DIR: [p_TL, p_TR, p_BR, p_BL],
+						SOUTH_DIR: [p_BR, p_BL, p_TL, p_TR],
+						EAST_DIR: [p_BR, p_BL, p_TL, p_TR],
+						WEST_DIR: [p_TL, p_TR, p_BR, p_BL],
+					}
+					uvs = np.array(FACE_UV_ORDER.get(face_name, [p_TL, p_TR, p_BR, p_BL]))
 
 					# Apply rotation shift
-					uvs = np.array(uvs_base, dtype=np.float64)
 					uvs = np.roll(uvs, -uv_idx, axis=0)
 
 					# Flip axis per-face
