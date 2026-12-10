@@ -778,7 +778,7 @@ def add_model(
 					# Flip axis per-face
 					center = uvs.mean(axis=0)
 					if face_name in (NORTH_DIR, WEST_DIR):
-					  uvs[:, U] = center[U] - (uvs[:, U] - center[U])
+						uvs[:, U] = center[U] - (uvs[:, U] - center[U])
 					elif face_name in (EAST_DIR, SOUTH_DIR):
 						uvs[:, V] = center[V] - (uvs[:, V] - center[V])
 
