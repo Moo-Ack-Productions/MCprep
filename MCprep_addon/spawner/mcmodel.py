@@ -72,47 +72,27 @@ MC_TO_BLENDER_MATRIX = Matrix((
 	(0.0, 0.0, 0.0, 1.0)
 ))
 
-
 class ModelException(Exception):
 	"""Custom exception type for model loading."""
 
-def rotate_around(
-	degrees: float,
-	pos: Vector,
-	origin: Vector,
-	axis: str = 'z',
-	offset: Vector = Vector((8, 0, 8)),
-	scale: Vector = Vector((0.0625, 0.0625, 0.0625))
-) -> Vector:
-	to_pivot_matrix = Matrix.Translation(-origin)
-	rotation_matrix = Matrix.Rotation(radians(degrees), 4, axis.upper())
-	post_rotation_shift_matrix = Matrix.Translation(origin - offset)
-	scale_matrix = Matrix.Diagonal((scale.x, scale.y, scale.z, 1.0))
-	transformation = (MC_TO_BLENDER_MATRIX 
-				   @ scale_matrix
-				   @ post_rotation_shift_matrix
-				   @ rotation_matrix
-				   @ to_pivot_matrix)
-	return transformation @ pos
-	
 def add_element(
-	elm_from: VectorType = [0, 0, 0],
-	elm_to: VectorType = [16, 16, 16],
-	rot_origin: VectorType = [8, 8, 8],
+	elm_from: Vector = Vector((0, 0, 0)),
+	elm_to: Vector = Vector((16, 16, 16)),
+	rot_origin: Vector = Vector((8, 8, 8)),
 	rot_axis: str = 'y',
 	rot_angle: float = 0,
-	rot_rescale: bool = False) -> Tuple[List[VectorType], List[Tuple[int, int]], List[Tuple[int, int, int, int]]]:
+	rot_rescale: bool = False) -> Tuple[List[Vector], List[Tuple[int, int]], List[Tuple[int, int, int, int]]]:
 	"""Calculates and defines the verts, edge, and faces that to create."""
 	
 	verts = [
-		[elm_from[0], elm_to[1], elm_from[2]],
-		[elm_to[0], elm_to[1], elm_from[2]],
-		[elm_to[0], elm_from[1], elm_from[2]],
-		[elm_from[0], elm_from[1], elm_from[2]],
-		[elm_from[0], elm_to[1], elm_to[2]],
-		[elm_to[0], elm_to[1], elm_to[2]],
-		[elm_to[0], elm_from[1], elm_to[2]],
-		[elm_from[0], elm_from[1], elm_to[2]]
+		Vector((elm_from[0], elm_to[1], elm_from[2])),
+		Vector((elm_to[0], elm_to[1], elm_from[2])),
+		Vector((elm_to[0], elm_from[1], elm_from[2])),
+		Vector((elm_from[0], elm_from[1], elm_from[2])),
+		Vector((elm_from[0], elm_to[1], elm_to[2])),
+		Vector((elm_to[0], elm_to[1], elm_to[2])),
+		Vector((elm_to[0], elm_from[1], elm_to[2])),
+		Vector((elm_from[0], elm_from[1], elm_to[2]))
 	]
 
 	# Rescale element if necessary
@@ -125,20 +105,25 @@ def add_element(
 	if rot_rescale and rot_angle != 0:
 		factor = 1.0 / cos(radians(rot_angle))
 
-	for vert in verts:
-		if rot_axis == 'x':
-			component_1, component_2 = 1, 2
-		elif rot_axis == 'y':
-			component_1, component_2 = 0, 2
-		elif rot_axis == 'z':
-			component_1, component_2 = 0, 1
-		else:
-			raise ModelException("Rotation axis not a valid value!")
+	scale_vector = Vector((
+		1.0 if rot_axis == 'x' else factor,
+		1.0 if rot_axis == 'y' else factor,
+		1.0 if rot_axis == 'z' else factor,
+		1.0
+	))
 
-		vert[component_1] = rot_origin[component_1] + (vert[component_1] - rot_origin[component_1]) * factor
-		vert[component_2] = rot_origin[component_2] + (vert[component_2] - rot_origin[component_2]) * factor
-
-	verts = [rotate_around(rot_angle, Vector(vert), Vector(rot_origin), rot_axis) for vert in verts]
+	scale_by_factor_matrix = Matrix.Diagonal(scale_vector)
+	to_pivot_matrix = Matrix.Translation(-rot_origin)
+	rotation_matrix = Matrix.Rotation(radians(rot_angle), 4, rot_axis.upper())
+	post_rotation_shift_matrix = Matrix.Translation(rot_origin - Vector((8, 0, 8)))
+	scale_matrix = Matrix.Diagonal(Vector((0.0625, 0.0625, 0.0625, 1.0)))
+	transformation = (MC_TO_BLENDER_MATRIX
+				   @ scale_matrix
+				   @ post_rotation_shift_matrix
+				   @ rotation_matrix
+				   @ scale_by_factor_matrix
+				   @ to_pivot_matrix)
+	verts = [transformation @ vert for vert in verts]
 
 	edges: List[Tuple[int, int]] = []
 	faces: List[Tuple[int, int, int, int]] = [
