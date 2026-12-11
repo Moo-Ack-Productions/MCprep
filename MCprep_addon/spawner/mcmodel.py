@@ -17,7 +17,6 @@
 # ##### END GPL LICENSE BLOCK #####
 
 import json
-import os
 import re
 from math import cos, radians
 from pathlib import Path
@@ -726,51 +725,43 @@ def update_model_list(context: Context):
 	available.
 	"""
 	scn_props = context.scene.mcprep_props
-	sorted_models = []	# Struc of model, name, description
 	addon_prefs = util.get_user_preferences()
 
 	active_pack = bpy.path.abspath(context.scene.mcprep_texturepack_path)
-	active_pack = os.path.join(
-		active_pack, "assets", "minecraft", "models", "block")
+	active_pack = Path(active_pack, "assets", "minecraft", "models", "block")
 
 	base_pack = bpy.path.abspath(addon_prefs.custom_texturepack_path)
-	base_pack = os.path.join(
-		base_pack, "assets", "minecraft", "models", "block")
+	base_pack = Path(base_pack, "assets", "minecraft", "models", "block")
 
-	if not os.path.isdir(active_pack):
+	if not active_pack.is_dir():
 		scn_props.model_list.clear()
 		scn_props.model_list_index = 0
 		env.log(f"No models found for active path {active_pack}")
 		return
-	base_has_models = os.path.isdir(base_pack)
 
 	active_models = [
-		model for model in os.listdir(active_pack)
-		if os.path.isfile(os.path.join(active_pack, model))
-		and model.lower().endswith(".json")]
+		model for model in active_pack.iterdir()
+		if model.is_file() and model.suffix == ".json"
+    ]
 
-	if base_has_models:
+	if base_pack.is_dir():
 		base_models = [
-			model for model in os.listdir(active_pack)
-			if os.path.isfile(os.path.join(active_pack, model))
-			and model.lower().endswith(".json")]
+			model for model in base_pack.iterdir()
+			if model.is_file() and model.suffix == ".json"
+		]
 	else:
 		env.log(f"Base resource pack has no models folder: {base_pack}")
 		base_models = []
 
-	sorted_models = [
-		os.path.join(active_pack, model) for model in active_models]
-	# Add the fallback models not defined by active pack.
-	sorted_models += [
-		os.path.join(base_pack, model) for model in base_models
-		if model not in active_models]
-
+	sorted_models = [Path(active_pack, model) for model in active_models]
+	sorted_models += [Path(base_pack, model) for model in base_models
+						if model not in active_models]
 	sorted_models = sorted(sorted_models)
 
 	# now re-populate the UI list
 	scn_props.model_list.clear()
 	for model in sorted_models:
-		name = os.path.splitext(os.path.basename(model))[0]
+		name = model.stem
 
 		# Filter out models that can't spawn. Typically those that reference
 		# #fire or the likes in the file.
@@ -806,10 +797,9 @@ def update_model_list(context: Context):
 			continue
 
 		item = scn_props.model_list.add()
-		item.filepath = model
+		item.filepath = str(model)
 		item.name = name
-		item.description = "Spawn a {} model from active resource pack".format(
-			name)
+		item.description = f"Spawn a {name} model from active resource pack"
 
 	if scn_props.model_list_index >= len(scn_props.model_list):
 		scn_props.model_list_index = len(scn_props.model_list) - 1
