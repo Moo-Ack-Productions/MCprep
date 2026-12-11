@@ -31,7 +31,7 @@ from mathutils import Matrix, Vector
 
 from .. import tracking, util
 from ..conf import MCprepError, env
-from ..materials import generate  # TODO: Use this module for mat gen in future
+from ..materials import generate
 from .spawner_gizmo import draw_callback
 
 TexFace = Dict[str, Dict[str, Union[str, List[int]]]]
@@ -58,10 +58,6 @@ WEST_DIR = "west"
 EAST_DIR = "east"
 
 FACE_DIRECTIONS = (NORTH_DIR, SOUTH_DIR, UP_DIR, DOWN_DIR, WEST_DIR, EAST_DIR)
-
-# -----------------------------------------------------------------------------
-# Core MC model functions and implementation
-# -----------------------------------------------------------------------------
 
 # Transformation matrix to
 # convert from MC coordinates
@@ -147,15 +143,13 @@ def add_get_material(
 	if mat:
 		return mat
 
-	# Create the base material node tree setup
 	mat, err = generate.generate_base_material(bpy.context, name, path, False)
 	if mat is None and err:
 		env.log("Failed to fetch any generated material")
 		return None
 	passes = generate.get_textures(mat)
 
-	# Prep material
-	# Halt if no diffuse image found
+	# TODO: Follow user's prep options
 	if engine == 'CYCLES' or engine == 'BLENDER_EEVEE' or engine == 'BLENDER_EEVEE_NEXT':
 		options = generate.PrepOptions(
 			passes=passes,
@@ -164,7 +158,7 @@ def add_get_material(
 			only_solid=False,
 			pack_format=generate.PackFormat.SIMPLE,
 			use_emission_nodes=False,
-			use_emission=False # This is for an option set in matprep_cycles
+			use_emission=False
 		)
 		_ = generate.matprep_cycles(
 			mat=mat,
@@ -187,8 +181,8 @@ def find_all_pack_roots(
 	A pack root is ANY folder that contains:
 		- assets/<namespace>/...
 		OR
-		- textures/	  (for packs missing the assets folder)
-		- models/	  (same case)
+		- textures/   (for packs missing the assets folder)
+		- models/     (same case)
 	"""
 	roots: List[Path] = []
 	start = Path(start_path).resolve()
@@ -222,44 +216,36 @@ def normalize_texture_path(path: str) -> str:
 	Takes different and any weird path and rewrites it into a formatted, useable form.
 
 	Examples:
-		"./block/./foo"		-> "block/foo"
-		"block\\foo"		-> "block/foo"
-		"block//foo"		-> "block/foo"
-		"../block/foo"		-> "block/foo"
+		"./block/./foo"      -> "block/foo"
+		"block\\foo"         -> "block/foo"
+		"block//foo"         -> "block/foo"
+		"../block/foo"       -> "block/foo"
 		"textures/block/foo" -> "block/foo"
-		"block/foo.png"		-> "block/foo"
+		"block/foo.png"      -> "block/foo"
 		"minecraft:block/foo" stays unchanged except path cleanup
 	"""
 
-	# Strip leading '#' if passed a reference by mistake
 	if path.startswith("#"):
 		path = path[1:]
 
-	# 1. Convert Windows slashes to MC slashes
 	path = path.replace("\\", "/")
 
-	# 2. Remove redundant "./"
 	path = path.replace("/./", "/")
 	if path.startswith("./"):
 		path = path[2:]
 
-	# 3. Collapse multiple slashes
 	while "//" in path:
 		path = path.replace("//", "/")
 
-	# 4. Remove ".png" extension if included
 	if path.lower().endswith(".png"):
 		path = path[:-4]
 
-	# 5. Strip leading ".." instead of traversing up
 	parts = [p for p in path.split("/") if p != ".."]
 	path = "/".join(parts)
 
-	# 6. Remove leading "textures/" folder if present
 	if path.startswith("textures/"):
 		path = path[9:]
 
-	# 7. Remove empty leading slash
 	if path.startswith("/"):
 		path = path[1:]
 
@@ -273,10 +259,7 @@ def get_final_texture_key(
 	"""
 	if visited is None:
 		visited = set()
-
-	# Strip '#' prefix
 	key = texture_ref[1:] if texture_ref.startswith('#') else texture_ref
-
 
 	# Avoid infinite recursion
 	if key in visited:
@@ -284,16 +267,12 @@ def get_final_texture_key(
 		return MCprepError(Exception(), line, file, f"Texture recursion on key '{key}'")
 
 	visited.add(key)
-
-	# If key exists
 	if key in textures:
 		value = textures[key]
 
 		# Is another reference
 		if isinstance(value, str) and value.startswith("#"):
 			return get_final_texture_key(value, textures, visited)
-
-	# Key not found - use the literal name
 	return key
 
 def locate_image(
@@ -317,7 +296,6 @@ def locate_image(
 	cleaned_png = cleaned + ".png"
 	model_path = Path(model_filepath).resolve()
 
-	# RELATIVE PATH HANDLING ("./texture")
 	if local_path.startswith("."):
 		relative_candidate = (model_path.parent / cleaned_png).resolve()
 		if relative_candidate.is_file():
@@ -435,9 +413,11 @@ def read_model(
 		else:
 			env.log(f"Failed to find mcmodel file {parent_filepath}")
 
+	# Overwrite parent elements if
+	# object defines its own elements
 	current_elements: Element = obj_data.get("elements")
 	if current_elements is not None:
-		elements = current_elements # overwrites any elements from parents
+		elements = current_elements
 
 	current_textures: Texture = obj_data.get("textures")
 	if current_textures is not None:
@@ -456,7 +436,6 @@ def add_model(
 	collection = bpy.context.collection
 	view_layer = bpy.context.view_layer
 
-	# Called recursively!
 	# Can raise ModelException due to permission or corrupted file data.
 	elements, textures = read_model(bpy.context, model_filepath)
 
@@ -621,10 +600,13 @@ def add_model(
 					if face_mat == "#overlay":
 						bmesh.ops.translate(bm, verts=face.verts, vec=0.0025 * face.normal)
 
-					# uv can be rotated 0, 90, 180, or 270 degrees
+					
 					uv_rot = d_face.get("rotation", 0)
 					if not isinstance(uv_rot, int):
 						continue
+
+					# UVs can only be rotated in
+					# 90 degree increments.
 					uv_idx = uv_rot // 90
 
 					uv_coords = d_face.get("uv")  # in the format [x1, y1, x2, y2]
@@ -674,8 +656,6 @@ def add_model(
 
 					# Apply rotation shift
 					uvs = np.roll(uvs, -uv_idx, axis=0)
-
-					# Flip axis per-face
 					center = uvs.mean(axis=0)
 					if face_name in (NORTH_DIR, WEST_DIR):
 						uvs[:, U] = center[U] - (uvs[:, U] - center[U])
@@ -707,7 +687,6 @@ def add_model(
 	if textures and not textures.get("overlay"):
 		bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.005)
 
-	# make the bmesh the object's mesh
 	bm.to_mesh(mesh)
 	bm.free()
 	return 0, obj
@@ -758,23 +737,27 @@ def update_model_list(context: Context):
 						if model not in active_models]
 	sorted_models = sorted(sorted_models)
 
-	# now re-populate the UI list
 	scn_props.model_list.clear()
 	for model in sorted_models:
 		name = model.stem
 
-		# Filter out models that can't spawn. Typically those that reference
-		# #fire or the likes in the file.
-		# These blocks just don't make sense to put in the for "unspawnable_for_now"
-		# - Template base of that block for example candle, cake with candles, fence
-		# - Orient blocks base, cube same as orientable (no texture)
-		# - Light blocks are just special no geometry block with 15 states of light levels
-		# - Shulkers, hanging signs, signs are entities, put it here for now since they have a lot of variants
-		# - "pitcher_crop_top_stage_" is a top part of a double plant. I have no idea why it has no geometry.
-		# - custom_fence_ not sure what even used for
-		# - stem_growth and stem_fruit are used for pumpkin and melon stem models
-		# - block is a base for every block in the game. Same for the slab bases
-		# - Air, barrier, structure void, skull have no geometry
+		# Filter out models that can't spawn. Typically those that
+		# reference #fire or the like in the file.
+		# These blocks just don't make sense to put in the for
+		# "unspawnable_for_now":
+		# - Template base of that block for example candle, cake with
+		#   candles, fence.
+		# - Orient blocks base, cube same as orientable (no texture).
+		# - Light blocks are just special no geometry block with 15
+		#   states of light levels.
+		# - Shulkers, hanging signs, signs are entities, put it here for
+		#   now since they have a lot of variants.
+		# - "pitcher_crop_top_stage_" is a top part of a double plant. I
+		#   have no idea why it has no geometry.
+		# - custom_fence_ not sure what even used for.
+		# - stem_growth and stem_fruit are used for pumpkin and melon stem models.
+		# - block is a base for every block in the game. Same for the slab bases.
+		# - Air, barrier, structure void, skull have no geometry.
 		is_contains = re.search(
 			r"template_|orientable|cube_|\
 			_shulker_box|_sign|\
