@@ -435,10 +435,8 @@ def read_model(
 
 	parent = obj_data.get("parent")
 	if parent is not None:
-		# If a model is either generated, or
-		# an entity model, and thus doesn't have
-		# actual geometry defined.
-		if parent == "builtin/generated" or parent == "item/generated" or parent == "builtin/entity":
+		# None of these parents have defined geometry
+		if parent in ("builtin/generated", "item/generated", "builtin/entity"):
 			pass
 		else:
 			if len(parent.split(":")) == 1:
