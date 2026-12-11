@@ -430,7 +430,7 @@ def read_model(
 	return elements, textures
 
 def add_model(
-	model_filepath: Path, obj_name: str = "MinecraftModel") -> Union[Tuple[int, bpy.types.Object], MCprepError]:
+	model_filepath: Path, obj_name: str = "MinecraftModel") -> Union[bpy.types.Object, MCprepError]:
 	"""Primary function for generating a model from json file."""
 
 	collection = bpy.context.collection
@@ -440,7 +440,8 @@ def add_model(
 	elements, textures = read_model(bpy.context, model_filepath)
 
 	if elements is None:
-		return 1, None
+		line, file = env.current_line_and_file()
+		return MCprepError(ModelException(), line, file, "JSON model does not contain any actual geometry")
 	mesh = bpy.data.meshes.new(obj_name)
 	obj = bpy.data.objects.new(obj_name, mesh)
 	collection.objects.link(obj)
@@ -689,7 +690,7 @@ def add_model(
 
 	bm.to_mesh(mesh)
 	bm.free()
-	return 0, obj
+	return obj
 
 # -----------------------------------------------------------------------------
 # UI and resource pack management.
@@ -848,16 +849,9 @@ class ModelSpawnBase():
 			return MCprepError(Exception(), line, file, f"File is not JSON: {filepath}")
 
 		try:
-			result = add_model(filepath, filename)
-
-			if isinstance(result, MCprepError):
-				return result
-
-			r, obj = result
-			if r:
-				line, file = env.current_line_and_file()
-				return MCprepError(Exception(), line, file, "JSON model does not contain any actual geometry")
-
+			obj = add_model(filepath, filename)
+			if isinstance(obj, MCprepError):
+				return obj
 		except ModelException as e:
 			line, file = env.current_line_and_file()
 			return MCprepError(ModelException(), line, file, f"Encountered error: {e}")
