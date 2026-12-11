@@ -507,7 +507,7 @@ def add_model(
 	obj_mats = obj.data.materials
 	
 	# TODO: Go through and validate all of the types being used
-	materials: set[str] = set()
+	materials: list[str] = []
 	if textures:
 		for img in textures:
 			# Only allow 'particle' texture if it is actually used by an element face.
@@ -535,10 +535,10 @@ def add_model(
 					texture_img = texture_img["sprite"]
 					if not texture_img.startswith("#"):
 						mat = add_get_material(name, tex_pth, use_name=False)
-				if mat is None:
+				if mat is not None:
 					if mat.name not in obj_mats:
 						obj_mats.append(mat)
-					materials.add(mat_key)
+					materials.append(mat_key)
 
 	bm = bmesh.new()
 	mesh.uv_layers.new()
