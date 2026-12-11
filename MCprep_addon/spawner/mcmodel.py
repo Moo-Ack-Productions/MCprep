@@ -222,7 +222,7 @@ def find_all_pack_roots(
 
 	return final
 
-def normalize_texture_path(path: Union[str, Dict[str, str]]) -> str:
+def normalize_texture_path(path: str) -> str:
 	"""
 	Path normalizer.
 	Takes different and any weird path and rewrites it into a formatted, useable form.
@@ -236,11 +236,6 @@ def normalize_texture_path(path: Union[str, Dict[str, str]]) -> str:
 		"block/foo.png"		-> "block/foo"
 		"minecraft:block/foo" stays unchanged except path cleanup
 	"""
-
-	if not isinstance(path, str) and "sprite" in path:
-		path = path["sprite"]
-
-	assert isinstance(path, str)
 
 	# Strip leading '#' if passed a reference by mistake
 	if path.startswith("#"):
@@ -316,34 +311,24 @@ def locate_image(
 	# 1. Resolve texture key (#foo -> foo -> actual path)
 	final_key = get_final_texture_key(f"#{img}", textures)
 
-	# Pass Up Error
 	if isinstance(final_key, MCprepError):
 		return final_key
 
-	# Get raw texture value or fallback
 	local_path = textures.get(final_key, textures.get(img, img))
+	if not isinstance(local_path, str) and "sprite" in local_path:
+		local_path = local_path["sprite"]
+	assert isinstance(local_path, str)
 
-	# 2. Normalize path
 	cleaned = normalize_texture_path(local_path)
 	cleaned_png = cleaned + ".png"
-
 	model_path = Path(model_filepath).resolve()
 
 	# RELATIVE PATH HANDLING ("./texture")
-	if isinstance(local_path, str):
-		if local_path.startswith("."):
-			relative_candidate = (model_path.parent / cleaned_png).resolve()
-			if relative_candidate.is_file():
-				return str(relative_candidate)
-	else:
-		local_path_sprite = local_path["sprite"]
-		if local_path_sprite.startswith("."):
-			relative_candidate = (model_path.parent / cleaned_png).resolve()
-			if relative_candidate.is_file():
-				return str(relative_candidate)
-		# Continue to search order A -> B -> C if not found
-
-	# NAMESPACE SUPPORT
+	if local_path.startswith("."):
+		relative_candidate = (model_path.parent / cleaned_png).resolve()
+		if relative_candidate.is_file():
+			return str(relative_candidate)
+	
 	if ":" in cleaned:
 		namespace, texpath = cleaned.split(":", 1)
 	else:
@@ -391,10 +376,8 @@ def locate_image(
 			env.log(f"Texture found in MCprep default texture pack: {candidate}", vv_only=True)
 			return str(candidate)
 
-
 	except Exception as e:
 		(line, file) = env.current_line_and_file()
-
 		return MCprepError(e, line, file, f"Error searching texture packs for '{img}': {e}")
 
 	# If nothing is found, return the last candidate path.
