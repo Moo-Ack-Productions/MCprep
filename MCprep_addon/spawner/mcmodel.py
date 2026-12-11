@@ -16,23 +16,22 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-import os
 import json
-from mathutils import Matrix, Vector
-from math import sin, cos, radians
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union, Sequence, Set, cast
+import os
 import re
+from math import cos, radians
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Set, Tuple, Union, cast
 
-import bpy
 import bmesh
+import bpy
+import numpy as np
 from bpy.types import Context, Material
 from bpy_extras.io_utils import ImportHelper
-import numpy as np
+from mathutils import Matrix, Vector
 
+from .. import tracking, util
 from ..conf import MCprepError, env
-from .. import util
-from .. import tracking
 from ..materials import generate  # TODO: Use this module for mat gen in future
 from .spawner_gizmo import draw_callback
 
