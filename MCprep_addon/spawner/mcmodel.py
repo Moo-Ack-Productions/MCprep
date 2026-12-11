@@ -425,12 +425,7 @@ def read_model(
 
 	# Go from: pack/assets/minecraft/models/block/block.json
 	# to 5 dirs up: pack/
-	targets_folder = bpy.path.abspath(
-		os.path.dirname(
-			os.path.dirname(
-				os.path.dirname(
-					os.path.dirname(
-						os.path.dirname(model_filepath))))))
+	targets_folder = bpy.path.abspath(str(model_filepath.parents[4]))
 	# Fallback directories, which should already be resource pack paths.
 	resource_folder = bpy.path.abspath(context.scene.mcprep_texturepack_path)
 	fallback_folder = bpy.path.abspath(addon_prefs.custom_texturepack_path)
@@ -440,11 +435,10 @@ def read_model(
 
 	parent = obj_data.get("parent")
 	if parent is not None:
-		if parent == "builtin/generated" or parent == "item/generated":
-			pass  # generates the model from the texture
-		elif parent == "builtin/entity":
-			# model from an entity file, only for chests, ender chests, mob
-			# heads, shields, banners and tridents.
+		# If a model is either generated, or
+		# an entity model, and thus doesn't have
+		# actual geometry defined.
+		if parent == "builtin/generated" or parent == "item/generated" or parent == "builtin/entity":
 			pass
 		else:
 			if len(parent.split(":")) == 1:
@@ -454,18 +448,16 @@ def read_model(
 				namespace = parent.split(":")[0]
 				parent_filepath = parent.split(":")[1]
 
-			# resource_folder
-			models_dir = os.path.join(
-				"assets", namespace, "models", f"{parent_filepath}.json")
-			target_path = os.path.join(targets_folder, models_dir)
-			active_path = os.path.join(resource_folder, models_dir)
-			base_path = os.path.join(fallback_folder, models_dir)
+			models_dir = Path("assets", namespace, "models", f"{parent_filepath}.json")
+			target_path = Path(targets_folder, models_dir)
+			active_path = Path(resource_folder, models_dir)
+			base_path = Path(fallback_folder, models_dir)
 
-			if os.path.isfile(target_path):
+			if target_path.is_file():
 				elements, textures = read_model(context, target_path)
-			if os.path.isfile(active_path):
+			if active_path.is_file():
 				elements, textures = read_model(context, active_path)
-			elif os.path.isfile(base_path):
+			elif base_path.is_file():
 				elements, textures = read_model(context, base_path)
 			else:
 				env.log(f"Failed to find mcmodel file {parent_filepath}")
@@ -481,12 +473,7 @@ def read_model(
 		else:
 			for img in current_textures:
 				textures[img] = current_textures[img]
-
 	env.log(f"\nfile: {model_filepath}", vv_only=True)
-	# env.log("parent:" + str(parent))
-	# env.log("elements:" + str(elements))
-	# env.log("textures:" + str(textures))
-
 	return elements, textures
 
 def add_model(
