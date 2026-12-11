@@ -41,6 +41,8 @@ TexFace = Dict[str, Dict[str, Union[str, List[int]]]]
 Element = Sequence[Union[Dict[str, Vector], TexFace]]
 Texture = Dict[str, Union[str, Dict[str, str]]]
 
+ElementVerts = tuple[Vector, Vector, Vector, Vector, Vector, Vector, Vector, Vector]
+
 try:
 	from bpy.types import FileHandler
 except ImportError:
@@ -73,19 +75,32 @@ MC_TO_BLENDER_MATRIX = Matrix((
 	(0.0, 0.0, 0.0, 1.0)
 ))
 
+# Indices of vertices outputed
+# by get_elem_verts. Consistant
+# everywhere so we can just use
+# a constant.
+FACE_VERT_INDICES = [
+	(0, 1, 2, 3),  # north
+	(5, 4, 7, 6),  # south
+	(1, 0, 4, 5),  # up
+	(3, 2, 6, 7),  # down
+	(4, 0, 3, 7),  # west
+	(1, 5, 6, 2),  # east
+]
+
 class ModelException(Exception):
 	"""Custom exception type for model loading."""
 
-def add_element(
+def get_elem_verts(
 	elm_from: Vector = Vector((0, 0, 0)),
 	elm_to: Vector = Vector((16, 16, 16)),
 	rot_origin: Vector = Vector((8, 8, 8)),
 	rot_axis: str = 'y',
 	rot_angle: float = 0,
-	rot_rescale: bool = False) -> Tuple[List[Vector], List[Tuple[int, int]], List[Tuple[int, int, int, int]]]:
-	"""Calculates and defines the verts, edge, and faces that to create."""
+	rot_rescale: bool = False) -> ElementVerts:
+	"""Calculates and defines the verts to create."""
 	
-	verts = [
+	verts = (
 		Vector((elm_from[0], elm_to[1], elm_from[2])),
 		Vector((elm_to[0], elm_to[1], elm_from[2])),
 		Vector((elm_to[0], elm_from[1], elm_from[2])),
@@ -94,7 +109,7 @@ def add_element(
 		Vector((elm_to[0], elm_to[1], elm_to[2])),
 		Vector((elm_to[0], elm_from[1], elm_to[2])),
 		Vector((elm_from[0], elm_from[1], elm_to[2]))
-	]
+	)
 
 	# Rescale element if necessary
 	#
@@ -124,18 +139,7 @@ def add_element(
 				   @ rotation_matrix
 				   @ scale_by_factor_matrix
 				   @ to_pivot_matrix)
-	verts = [transformation @ vert for vert in verts]
-
-	edges: List[Tuple[int, int]] = []
-	faces: List[Tuple[int, int, int, int]] = [
-		(0, 1, 2, 3),  # north
-		(5, 4, 7, 6),  # south
-		(1, 0, 4, 5),  # up
-		(7, 6, 2, 3),  # down
-		(4, 0, 3, 7),  # west
-		(1, 5, 6, 2)]  # east
-
-	return verts, edges, faces
+	return tuple((transformation @ vert for vert in verts))
 
 def add_get_material(
 	name: str = "material", path: str = "", use_name: bool = False) -> Optional[Material]:
@@ -400,7 +404,7 @@ def locate_image(
 	return candidate
 
 def read_model(
-	context: Context, model_filepath: Path) -> Tuple[Element, Texture]:
+	context: Context, model_filepath: Path) -> Tuple[Optional[Element], Optional[Texture]]:
 	"""Reads json file to get textures and elements needed for model.
 
 	This function is recursively called to also get the elements and textures
@@ -586,14 +590,15 @@ def add_model(
 			elif not isinstance (rescale, bool):
 				raise ModelException(f"Rotatio rescale invalid: {rescale}")
 
-			element = add_element(f_bounds, t_bounds, Vector(origin), axis, angle, rescale)
-			verts = [bm.verts.new(v) for v in element[0]]  # add a new vert
+			e_verts = get_elem_verts(f_bounds, t_bounds, Vector(origin), axis, angle, rescale)
+
+			# Will always be eight elements, since
+			# e_verts is a tuple of 8 vectors.
+			verts = [bm.verts.new(v) for v in e_verts]  # add a new vert
 
 			faces = e.get("faces")
-			for i in range(len(element[2])):
+			for i, f in enumerate(FACE_VERT_INDICES):
 				try:
-					f = element[2][i]
-					
 					if not faces or not isinstance(faces, Dict):
 						continue
 
@@ -603,26 +608,19 @@ def add_model(
 						continue
 
 					face_mat = d_face.get("texture")
-
 					if not face_mat:
 						continue
 					elif not isinstance(face_mat, str):
 						continue
 
-					# --- MATERIAL ASSIGNMENT LOGIC ---
 					mat_index = None
 					if textures is not None:
-						# Case A: Textures block exists in JSON (even if empty or partial)
-						# If resolution fails, DO NOT assign material
 						resolved_key = get_final_texture_key(face_mat, textures)
-
-						# Pass Up Error
 						if isinstance(resolved_key, MCprepError):
 							return resolved_key
 
 						if resolved_key:
 							mat_key_to_find = f"#{resolved_key}"
-
 							if face_mat != mat_key_to_find:
 								env.log(f"Remap: {face_mat} -> {mat_key_to_find}", vv_only=True)
 
@@ -632,59 +630,32 @@ def add_model(
 								env.log(f"Error while building face {face_name}: '{face_mat}' resolved to '{mat_key_to_find}' which is not in material list. Skipping assignment.")
 						else:
 							env.log(f"Error while building face {face_name}: '{face_mat}' could not be resolved. Skipping assignment.")
-
 					else:
-						# Case B: Textures block is COMPLETELY MISSING in JSON (textures is None)
-						# Generate placeholder material without image
-
-						# clean name (e.g., "#north" -> "north")
 						clean_tex_name = face_mat.lstrip('#')
 						placeholder_name = f"{obj_name}_{clean_tex_name}"
+						mat = add_get_material(placeholder_name, path="", use_name=True)
 
-						# Check if material exists or create it (without image texture)
-						mat = bpy.data.materials.get(placeholder_name)
-						if mat is None:
-							mat = add_get_material(placeholder_name, path="", use_name=True)
-
-						# Assign to object if not present
 						if mat:
 							if mat.name not in obj_mats:
 								obj_mats.append(mat)
-
-							# Find the index in the object's material list
 							mat_index = obj_mats.find(mat.name)
 						else:
 							env.log(f"Failed to generate placeholder material {placeholder_name}")
 
-					# Reverse vertex order for downward faces before creation — keeps UVs intact
-					f_for_face = list(f)
-					if face_name == DOWN_DIR:
-						f_for_face = list(reversed(f_for_face))
-
-					if len(f_for_face) != 4:
-						env.log(f"Face vertex index list expected 4 elements, but got {len(f_for_face)}. Skipping face.")
-						continue
-
-					face_verts = []
-					out_of_bounds = False
-					for vert_idx in f_for_face:
-						if 0 <= vert_idx < len(verts):
-							face_verts.append(verts[vert_idx])
-						else:
-							env.log(f"Vertex index {vert_idx} is out of bounds (0 to {len(verts) - 1}). Skipping face.")
-							out_of_bounds = True
-							break  # No need to keep checking this face
-					if out_of_bounds:
-						continue
+					# Bounds checks are not
+					# needed here, because verts
+					# can only have eight vertices,
+					# and f comes from FACE_VERT_INDICES,
+					# which never has an index above
+					# 7 (element 8).
+					face_verts = tuple((verts[vi] for vi in f))
 					try:
-						face = bm.faces.new(tuple(face_verts))
-						# Only assign the material if successfully resolved/created one
+						face = bm.faces.new(face_verts)
 						if mat_index is not None and mat_index >= 0:
 							face.material_index = mat_index
 					except ValueError as e:
 						env.log(f"Failed to create BMesh face: {e}. Skipping.")
 						continue
-
 					face.normal_update()
 
 					# Give slight offset by normal for overlay geometry
@@ -780,7 +751,6 @@ def add_model(
 	# make the bmesh the object's mesh
 	bm.to_mesh(mesh)
 	bm.free()
-
 	return 0, obj
 
 # -----------------------------------------------------------------------------
