@@ -499,46 +499,33 @@ def add_model(
 
 	if elements is None:
 		return 1, None
-	mesh = bpy.data.meshes.new(obj_name)  # add a new mesh
-	obj = bpy.data.objects.new(obj_name, mesh)	# add a new object using the mesh
-	collection.objects.link(obj)  # put the object into the scene (link)
-	view_layer.objects.active = obj	 # set as the active object in the scene
-	obj.select_set(True)  # select object
+	mesh = bpy.data.meshes.new(obj_name)
+	obj = bpy.data.objects.new(obj_name, mesh)
+	collection.objects.link(obj)
+	view_layer.objects.active = obj
+	obj.select_set(True)
 	obj_mats = obj.data.materials
-
-	bm = bmesh.new()
-
-	mesh.uv_layers.new()
-	uv_layer = bm.loops.layers.uv.verify()
-
-	materials = []
 	
 	# TODO: Go through and validate all of the types being used
+	materials: set[str] = set()
 	if textures:
-		for img in textures: # img is the texture key (e.g., 'base', 'side')
+		for img in textures:
 			# Only allow 'particle' texture if it is actually used by an element face.
 			if img != "particle" or (any("#particle" in str(e) for e in elements)):
 				mat_key = f"#{img}"
 
-				# 1. Skip if we already added this key to our materials list
 				if mat_key in materials:
 					continue
-
-				# 2. Determine the path and material name
 				tex_pth = locate_image(bpy.context, textures, img, str(model_filepath))
-
-				# Pass Up Error
 				if isinstance(tex_pth, MCprepError):
 					return tex_pth
 
+				# Use unique name for non-particle textures if multiple textures exist
 				if len(textures) > 1 and img != "particle":
-					# Use unique name for non-particle textures if multiple textures exist
 					name = f"{obj_name}_{img}"
 				else:
-					# Use generic name if only one main texture, or for the 'particle' texture
 					name = f"{obj_name}"
 
-				# 3. Create or retrieve the material only if its value is NOT a reference ('#')
 				mat = None
 				texture_img = textures[img]
 				if isinstance(texture_img, str):
@@ -548,21 +535,14 @@ def add_model(
 					texture_img = texture_img["sprite"]
 					if not texture_img.startswith("#"):
 						mat = add_get_material(name, tex_pth, use_name=False)
-
-				# 4. If material creation failed (e.g., image not found) OR the texture value WAS a reference,
-				# try to retrieve a material with the expected name from Blender's database.
 				if mat is None:
-					mat = bpy.data.materials.get(name)
-
-				# 5. If have a valid material object, link it up.
-				if mat is not None:
-					# Material is only linked to the object's mesh once
 					if mat.name not in obj_mats:
 						obj_mats.append(mat)
+					materials.add(mat_key)
 
-					# Add key to internal materials list for face assignment lookup
-					materials.append(mat_key)
-
+	bm = bmesh.new()
+	mesh.uv_layers.new()
+	uv_layer = bm.loops.layers.uv.verify()
 	for e in elements:
 		try:
 			# Check if 'from' and 'to' bounds are present
@@ -570,7 +550,7 @@ def add_model(
 				raise ModelException(f"Element is missing required 'from' or 'to' bounds: {e}")
 
 			f_bounds = e['from']  # [x1, y1, z1]
-			t_bounds = e['to']	  # [x2, y2, z2]
+			t_bounds = e['to']    # [x2, y2, z2]
 
 			# Check if bounds are lists of 3 points
 			if not isinstance(f_bounds, list) or len(f_bounds) != 3:
@@ -580,7 +560,6 @@ def add_model(
 
 			rotation = e.get("rotation")
 			if rotation is None or not isinstance(rotation, Dict):
-				# rotation default
 				rotation = {"angle": 0, "axis": "y", "origin": [8, 8, 8], "rescale": False}
 
 			origin, axis, angle, rescale = rotation['origin'], rotation['axis'], rotation['angle'], rotation.get('rescale', False)
@@ -619,7 +598,6 @@ def add_model(
 
 					# --- MATERIAL ASSIGNMENT LOGIC ---
 					mat_index = None
-
 					if textures is not None:
 						# Case A: Textures block exists in JSON (even if empty or partial)
 						# If resolution fails, DO NOT assign material
