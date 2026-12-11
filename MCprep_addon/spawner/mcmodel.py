@@ -16,29 +16,30 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-import os
 import json
-from mathutils import Vector
-from math import sin, cos, radians
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union, Sequence, Set, cast
 import re
+from math import cos, radians
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Set, Tuple, Union, cast
 
-import bpy
 import bmesh
+import bpy
+import numpy as np
 from bpy.types import Context, Material
 from bpy_extras.io_utils import ImportHelper
+from mathutils import Matrix, Vector
 
-from ..conf import MCprepError, env, VectorType
-from .. import util
-from .. import tracking
-from ..materials import generate  # TODO: Use this module for mat gen in future
+from .. import tracking, util
+from ..conf import MCprepError, env
+from ..materials import generate
 from .spawner_gizmo import draw_callback
 
 TexFace = Dict[str, Dict[str, Union[str, List[int]]]]
 
-Element = Sequence[Union[Dict[str, VectorType], TexFace]]
+Element = Sequence[Union[Dict[str, Vector], TexFace]]
 Texture = Dict[str, Union[str, Dict[str, str]]]
+
+ElementVerts = tuple[Vector, Vector, Vector, Vector, Vector, Vector, Vector, Vector]
 
 try:
 	from bpy.types import FileHandler
@@ -58,61 +59,51 @@ EAST_DIR = "east"
 
 FACE_DIRECTIONS = (NORTH_DIR, SOUTH_DIR, UP_DIR, DOWN_DIR, WEST_DIR, EAST_DIR)
 
-# -----------------------------------------------------------------------------
-# Core MC model functions and implementation
-# -----------------------------------------------------------------------------
+# Transformation matrix to
+# convert from MC coordinates
+# to Blender coordinates
+MC_TO_BLENDER_MATRIX = Matrix((
+	(-1.0, 0.0, 0.0, 0.0),
+	(0.0, 0.0, 1.0, 0.0),
+	(0.0, 1.0, 0.0, 0.0),
+	(0.0, 0.0, 0.0, 1.0)
+))
 
+# Indices of vertices outputed
+# by get_elem_verts. Consistant
+# everywhere so we can just use
+# a constant.
+FACE_VERT_INDICES = [
+	(0, 1, 2, 3),  # north
+	(5, 4, 7, 6),  # south
+	(1, 0, 4, 5),  # up
+	(3, 2, 6, 7),  # down
+	(4, 0, 3, 7),  # west
+	(1, 5, 6, 2),  # east
+]
 
 class ModelException(Exception):
 	"""Custom exception type for model loading."""
 
-def rotate_around(
-	d: float,
-	pos: VectorType,
-	origin: VectorType,
-	axis: str = 'z',
-	offset: VectorType = [8, 0, 8],
-	scale: VectorType = [0.0625, 0.0625, 0.0625]) -> VectorType:
-	r = -radians(d)
-	axis_i = ord(axis) - 120  # 'x'=0, 'y'=1, 'z'=2
-	a = pos[(1 + axis_i) % 3]
-	b = pos[(2 + axis_i) % 3]
-	c = pos[(3 + axis_i) % 3]
-	m = origin[(1 + axis_i) % 3]
-	n = origin[(2 + axis_i) % 3]
-	# this equation rotates the verticies around the origin point
-	new_pos = [0, 0, 0]
-	new_pos[(1 + axis_i) % 3] = cos(r) * (a - m) + (b - n) * sin(r) + m
-	new_pos[(2 + axis_i) % 3] = -sin(r) * (a - m) + cos(r) * (b - n) + n
-	new_pos[(3 + axis_i) % 3] = c
-	# offset and scale are applied to the vertices in the return
-	# the default offset is what makes sure the block/item is centered
-	# the default scale will match the block size of 1m/blender unit.
-	return Vector((
-		-(new_pos[0] - offset[0]) * scale[0],
-		(new_pos[2] - offset[2]) * scale[2],
-		(new_pos[1] - offset[1]) * scale[1]
-	))
-
-def add_element(
-	elm_from: VectorType = [0, 0, 0],
-	elm_to: VectorType = [16, 16, 16],
-	rot_origin: VectorType = [8, 8, 8],
+def get_elem_verts(
+	elm_from: Vector = Vector((0, 0, 0)),
+	elm_to: Vector = Vector((16, 16, 16)),
+	rot_origin: Vector = Vector((8, 8, 8)),
 	rot_axis: str = 'y',
 	rot_angle: float = 0,
-	rot_rescale: bool = False) -> Tuple[List[VectorType], List[Tuple[int, int]], List[Tuple[int, int, int, int]]]:
-	"""Calculates and defines the verts, edge, and faces that to create."""
+	rot_rescale: bool = False) -> ElementVerts:
+	"""Calculates and defines the verts to create."""
 	
-	verts = [
-		[elm_from[0], elm_to[1], elm_from[2]],
-		[elm_to[0], elm_to[1], elm_from[2]],
-		[elm_to[0], elm_from[1], elm_from[2]],
-		[elm_from[0], elm_from[1], elm_from[2]],
-		[elm_from[0], elm_to[1], elm_to[2]],
-		[elm_to[0], elm_to[1], elm_to[2]],
-		[elm_to[0], elm_from[1], elm_to[2]],
-		[elm_from[0], elm_from[1], elm_to[2]]
-	]
+	verts = (
+		Vector((elm_from[0], elm_to[1], elm_from[2])),
+		Vector((elm_to[0], elm_to[1], elm_from[2])),
+		Vector((elm_to[0], elm_from[1], elm_from[2])),
+		Vector((elm_from[0], elm_from[1], elm_from[2])),
+		Vector((elm_from[0], elm_to[1], elm_to[2])),
+		Vector((elm_to[0], elm_to[1], elm_to[2])),
+		Vector((elm_to[0], elm_from[1], elm_to[2])),
+		Vector((elm_from[0], elm_from[1], elm_to[2]))
+	)
 
 	# Rescale element if necessary
 	#
@@ -124,31 +115,25 @@ def add_element(
 	if rot_rescale and rot_angle != 0:
 		factor = 1.0 / cos(radians(rot_angle))
 
-	for vert in verts:
-		if rot_axis == 'x':
-			component_1, component_2 = 1, 2
-		elif rot_axis == 'y':
-			component_1, component_2 = 0, 2
-		elif rot_axis == 'z':
-			component_1, component_2 = 0, 1
-		else:
-			raise ModelException("Rotation axis not a valid value!")
+	scale_vector = Vector((
+		1.0 if rot_axis == 'x' else factor,
+		1.0 if rot_axis == 'y' else factor,
+		1.0 if rot_axis == 'z' else factor,
+		1.0
+	))
 
-		vert[component_1] = rot_origin[component_1] + (vert[component_1] - rot_origin[component_1]) * factor
-		vert[component_2] = rot_origin[component_2] + (vert[component_2] - rot_origin[component_2]) * factor
-
-	verts = [rotate_around(rot_angle, vert, rot_origin, rot_axis) for vert in verts]
-
-	edges: List[Tuple[int, int]] = []
-	faces: List[Tuple[int, int, int, int]] = [
-		(0, 1, 2, 3),  # north
-		(5, 4, 7, 6),  # south
-		(1, 0, 4, 5),  # up
-		(7, 6, 2, 3),  # down
-		(4, 0, 3, 7),  # west
-		(1, 5, 6, 2)]  # east
-
-	return verts, edges, faces
+	scale_by_factor_matrix = Matrix.Diagonal(scale_vector)
+	to_pivot_matrix = Matrix.Translation(-rot_origin)
+	rotation_matrix = Matrix.Rotation(radians(rot_angle), 4, rot_axis.upper())
+	post_rotation_shift_matrix = Matrix.Translation(rot_origin - Vector((8, 0, 8)))
+	scale_matrix = Matrix.Diagonal(Vector((0.0625, 0.0625, 0.0625, 1.0)))
+	transformation = (MC_TO_BLENDER_MATRIX
+				   @ scale_matrix
+				   @ post_rotation_shift_matrix
+				   @ rotation_matrix
+				   @ scale_by_factor_matrix
+				   @ to_pivot_matrix)
+	return tuple((transformation @ vert for vert in verts))
 
 def add_get_material(
 	name: str = "material", path: str = "", use_name: bool = False) -> Optional[Material]:
@@ -158,20 +143,13 @@ def add_get_material(
 	if mat:
 		return mat
 
-	# Create the base material node tree setup
 	mat, err = generate.generate_base_material(bpy.context, name, path, False)
 	if mat is None and err:
 		env.log("Failed to fetch any generated material")
 		return None
-
 	passes = generate.get_textures(mat)
-	# In most case Minecraft JSON material
-	# do not use PBR passes, so set it to None
-	for pass_name in passes:
-		if pass_name != "diffuse":
-			passes[pass_name] = None
-	# Prep material
-	# Halt if no diffuse image found
+
+	# TODO: Follow user's prep options
 	if engine == 'CYCLES' or engine == 'BLENDER_EEVEE' or engine == 'BLENDER_EEVEE_NEXT':
 		options = generate.PrepOptions(
 			passes=passes,
@@ -180,7 +158,7 @@ def add_get_material(
 			only_solid=False,
 			pack_format=generate.PackFormat.SIMPLE,
 			use_emission_nodes=False,
-			use_emission=False # This is for an option set in matprep_cycles
+			use_emission=False
 		)
 		_ = generate.matprep_cycles(
 			mat=mat,
@@ -203,8 +181,8 @@ def find_all_pack_roots(
 	A pack root is ANY folder that contains:
 		- assets/<namespace>/...
 		OR
-		- textures/	  (for packs missing the assets folder)
-		- models/	  (same case)
+		- textures/   (for packs missing the assets folder)
+		- models/     (same case)
 	"""
 	roots: List[Path] = []
 	start = Path(start_path).resolve()
@@ -232,55 +210,42 @@ def find_all_pack_roots(
 
 	return final
 
-def normalize_texture_path(path: Union[str, Dict[str, str]]) -> str:
+def normalize_texture_path(path: str) -> str:
 	"""
 	Path normalizer.
 	Takes different and any weird path and rewrites it into a formatted, useable form.
 
 	Examples:
-		"./block/./foo"		-> "block/foo"
-		"block\\foo"		-> "block/foo"
-		"block//foo"		-> "block/foo"
-		"../block/foo"		-> "block/foo"
+		"./block/./foo"      -> "block/foo"
+		"block\\foo"         -> "block/foo"
+		"block//foo"         -> "block/foo"
+		"../block/foo"       -> "block/foo"
 		"textures/block/foo" -> "block/foo"
-		"block/foo.png"		-> "block/foo"
+		"block/foo.png"      -> "block/foo"
 		"minecraft:block/foo" stays unchanged except path cleanup
 	"""
 
-	if not isinstance(path, str) and "sprite" in path:
-		path = path["sprite"]
-
-	assert isinstance(path, str)
-
-	# Strip leading '#' if passed a reference by mistake
 	if path.startswith("#"):
 		path = path[1:]
 
-	# 1. Convert Windows slashes to MC slashes
 	path = path.replace("\\", "/")
 
-	# 2. Remove redundant "./"
 	path = path.replace("/./", "/")
 	if path.startswith("./"):
 		path = path[2:]
 
-	# 3. Collapse multiple slashes
 	while "//" in path:
 		path = path.replace("//", "/")
 
-	# 4. Remove ".png" extension if included
 	if path.lower().endswith(".png"):
 		path = path[:-4]
 
-	# 5. Strip leading ".." instead of traversing up
 	parts = [p for p in path.split("/") if p != ".."]
 	path = "/".join(parts)
 
-	# 6. Remove leading "textures/" folder if present
 	if path.startswith("textures/"):
 		path = path[9:]
 
-	# 7. Remove empty leading slash
 	if path.startswith("/"):
 		path = path[1:]
 
@@ -294,10 +259,7 @@ def get_final_texture_key(
 	"""
 	if visited is None:
 		visited = set()
-
-	# Strip '#' prefix
 	key = texture_ref[1:] if texture_ref.startswith('#') else texture_ref
-
 
 	# Avoid infinite recursion
 	if key in visited:
@@ -305,16 +267,12 @@ def get_final_texture_key(
 		return MCprepError(Exception(), line, file, f"Texture recursion on key '{key}'")
 
 	visited.add(key)
-
-	# If key exists
 	if key in textures:
 		value = textures[key]
 
 		# Is another reference
 		if isinstance(value, str) and value.startswith("#"):
 			return get_final_texture_key(value, textures, visited)
-
-	# Key not found - use the literal name
 	return key
 
 def locate_image(
@@ -326,34 +284,23 @@ def locate_image(
 	# 1. Resolve texture key (#foo -> foo -> actual path)
 	final_key = get_final_texture_key(f"#{img}", textures)
 
-	# Pass Up Error
 	if isinstance(final_key, MCprepError):
 		return final_key
 
-	# Get raw texture value or fallback
 	local_path = textures.get(final_key, textures.get(img, img))
+	if not isinstance(local_path, str) and "sprite" in local_path:
+		local_path = local_path["sprite"]
+	assert isinstance(local_path, str)
 
-	# 2. Normalize path
 	cleaned = normalize_texture_path(local_path)
 	cleaned_png = cleaned + ".png"
-
 	model_path = Path(model_filepath).resolve()
 
-	# RELATIVE PATH HANDLING ("./texture")
-	if isinstance(local_path, str):
-		if local_path.startswith("."):
-			relative_candidate = (model_path.parent / cleaned_png).resolve()
-			if relative_candidate.is_file():
-				return str(relative_candidate)
-	else:
-		local_path_sprite = local_path["sprite"]
-		if local_path_sprite.startswith("."):
-			relative_candidate = (model_path.parent / cleaned_png).resolve()
-			if relative_candidate.is_file():
-				return str(relative_candidate)
-		# Continue to search order A -> B -> C if not found
-
-	# NAMESPACE SUPPORT
+	if local_path.startswith("."):
+		relative_candidate = (model_path.parent / cleaned_png).resolve()
+		if relative_candidate.is_file():
+			return str(relative_candidate)
+	
 	if ":" in cleaned:
 		namespace, texpath = cleaned.split(":", 1)
 	else:
@@ -401,10 +348,8 @@ def locate_image(
 			env.log(f"Texture found in MCprep default texture pack: {candidate}", vv_only=True)
 			return str(candidate)
 
-
 	except Exception as e:
 		(line, file) = env.current_line_and_file()
-
 		return MCprepError(e, line, file, f"Error searching texture packs for '{img}': {e}")
 
 	# If nothing is found, return the last candidate path.
@@ -413,7 +358,7 @@ def locate_image(
 	return candidate
 
 def read_model(
-	context: Context, model_filepath: Path) -> Tuple[Element, Texture]:
+	context: Context, model_filepath: Path) -> Tuple[Optional[Element], Optional[Texture]]:
 	"""Reads json file to get textures and elements needed for model.
 
 	This function is recursively called to also get the elements and textures
@@ -435,12 +380,7 @@ def read_model(
 
 	# Go from: pack/assets/minecraft/models/block/block.json
 	# to 5 dirs up: pack/
-	targets_folder = bpy.path.abspath(
-		os.path.dirname(
-			os.path.dirname(
-				os.path.dirname(
-					os.path.dirname(
-						os.path.dirname(model_filepath))))))
+	targets_folder = bpy.path.abspath(str(model_filepath.parents[4]))
 	# Fallback directories, which should already be resource pack paths.
 	resource_folder = bpy.path.abspath(context.scene.mcprep_texturepack_path)
 	fallback_folder = bpy.path.abspath(addon_prefs.custom_texturepack_path)
@@ -449,40 +389,35 @@ def read_model(
 	textures: Optional[Texture] = None
 
 	parent = obj_data.get("parent")
-	if parent is not None:
-		if parent == "builtin/generated" or parent == "item/generated":
-			pass  # generates the model from the texture
-		elif parent == "builtin/entity":
-			# model from an entity file, only for chests, ender chests, mob
-			# heads, shields, banners and tridents.
-			pass
+
+	# None of these parents have defined geometry
+	if parent not in (None, "builtin/generated", "item/generated", "builtin/entity"):
+		if len(parent.split(":")) == 1:
+			namespace = "minecraft"
+			parent_filepath = parent
 		else:
-			if len(parent.split(":")) == 1:
-				namespace = "minecraft"
-				parent_filepath = parent
-			else:
-				namespace = parent.split(":")[0]
-				parent_filepath = parent.split(":")[1]
+			namespace = parent.split(":")[0]
+			parent_filepath = parent.split(":")[1]
 
-			# resource_folder
-			models_dir = os.path.join(
-				"assets", namespace, "models", f"{parent_filepath}.json")
-			target_path = os.path.join(targets_folder, models_dir)
-			active_path = os.path.join(resource_folder, models_dir)
-			base_path = os.path.join(fallback_folder, models_dir)
+		models_dir = Path("assets", namespace, "models", f"{parent_filepath}.json")
+		target_path = Path(targets_folder, models_dir)
+		active_path = Path(resource_folder, models_dir)
+		base_path = Path(fallback_folder, models_dir)
 
-			if os.path.isfile(target_path):
-				elements, textures = read_model(context, target_path)
-			if os.path.isfile(active_path):
-				elements, textures = read_model(context, active_path)
-			elif os.path.isfile(base_path):
-				elements, textures = read_model(context, base_path)
-			else:
-				env.log(f"Failed to find mcmodel file {parent_filepath}")
+		if target_path.is_file():
+			elements, textures = read_model(context, target_path)
+		if active_path.is_file():
+			elements, textures = read_model(context, active_path)
+		elif base_path.is_file():
+			elements, textures = read_model(context, base_path)
+		else:
+			env.log(f"Failed to find mcmodel file {parent_filepath}")
 
+	# Overwrite parent elements if
+	# object defines its own elements
 	current_elements: Element = obj_data.get("elements")
 	if current_elements is not None:
-		elements = current_elements # overwrites any elements from parents
+		elements = current_elements
 
 	current_textures: Texture = obj_data.get("textures")
 	if current_textures is not None:
@@ -491,67 +426,49 @@ def read_model(
 		else:
 			for img in current_textures:
 				textures[img] = current_textures[img]
-
 	env.log(f"\nfile: {model_filepath}", vv_only=True)
-	# env.log("parent:" + str(parent))
-	# env.log("elements:" + str(elements))
-	# env.log("textures:" + str(textures))
-
 	return elements, textures
 
 def add_model(
-	model_filepath: Path, obj_name: str = "MinecraftModel") -> Union[Tuple[int, bpy.types.Object], MCprepError]:
+	model_filepath: Path, obj_name: str = "MinecraftModel") -> Union[bpy.types.Object, MCprepError]:
 	"""Primary function for generating a model from json file."""
 
 	collection = bpy.context.collection
 	view_layer = bpy.context.view_layer
 
-	# Called recursively!
 	# Can raise ModelException due to permission or corrupted file data.
 	elements, textures = read_model(bpy.context, model_filepath)
 
 	if elements is None:
-		return 1, None
-	mesh = bpy.data.meshes.new(obj_name)  # add a new mesh
-	obj = bpy.data.objects.new(obj_name, mesh)	# add a new object using the mesh
-	collection.objects.link(obj)  # put the object into the scene (link)
-	view_layer.objects.active = obj	 # set as the active object in the scene
-	obj.select_set(True)  # select object
+		line, file = env.current_line_and_file()
+		return MCprepError(ModelException(), line, file, "JSON model does not contain any actual geometry")
+	mesh = bpy.data.meshes.new(obj_name)
+	obj = bpy.data.objects.new(obj_name, mesh)
+	collection.objects.link(obj)
+	view_layer.objects.active = obj
+	obj.select_set(True)
 	obj_mats = obj.data.materials
-
-	bm = bmesh.new()
-
-	mesh.uv_layers.new()
-	uv_layer = bm.loops.layers.uv.verify()
-
-	materials = []
 	
 	# TODO: Go through and validate all of the types being used
+	materials: list[str] = []
 	if textures:
-		for img in textures: # img is the texture key (e.g., 'base', 'side')
+		for img in textures:
 			# Only allow 'particle' texture if it is actually used by an element face.
 			if img != "particle" or (any("#particle" in str(e) for e in elements)):
 				mat_key = f"#{img}"
 
-				# 1. Skip if we already added this key to our materials list
 				if mat_key in materials:
 					continue
-
-				# 2. Determine the path and material name
 				tex_pth = locate_image(bpy.context, textures, img, str(model_filepath))
-
-				# Pass Up Error
 				if isinstance(tex_pth, MCprepError):
 					return tex_pth
 
+				# Use unique name for non-particle textures if multiple textures exist
 				if len(textures) > 1 and img != "particle":
-					# Use unique name for non-particle textures if multiple textures exist
 					name = f"{obj_name}_{img}"
 				else:
-					# Use generic name if only one main texture, or for the 'particle' texture
 					name = f"{obj_name}"
 
-				# 3. Create or retrieve the material only if its value is NOT a reference ('#')
 				mat = None
 				texture_img = textures[img]
 				if isinstance(texture_img, str):
@@ -561,31 +478,37 @@ def add_model(
 					texture_img = texture_img["sprite"]
 					if not texture_img.startswith("#"):
 						mat = add_get_material(name, tex_pth, use_name=False)
-
-				# 4. If material creation failed (e.g., image not found) OR the texture value WAS a reference,
-				# try to retrieve a material with the expected name from Blender's database.
-				if mat is None:
-					mat = bpy.data.materials.get(name)
-
-				# 5. If have a valid material object, link it up.
 				if mat is not None:
-					# Material is only linked to the object's mesh once
 					if mat.name not in obj_mats:
 						obj_mats.append(mat)
-
-					# Add key to internal materials list for face assignment lookup
 					materials.append(mat_key)
 
+	bm = bmesh.new()
+	mesh.uv_layers.new()
+	uv_layer = bm.loops.layers.uv.verify()
+
+	# Indexes of base points
+	# for UVs. We contruct it
+	# here once so we can avoid
+	# having to do it on each loop
+	# iteration.
+	p_TL, p_TR, p_BR, p_BL = 0, 1, 2, 3
+	FACE_UV_ORDER = {
+		UP_DIR: [p_TR, p_TL, p_BL, p_BR],
+		DOWN_DIR: [p_BL, p_BR, p_TR, p_TL],
+		NORTH_DIR: [p_TL, p_TR, p_BR, p_BL],
+		SOUTH_DIR: [p_BR, p_BL, p_TL, p_TR],
+		EAST_DIR: [p_BR, p_BL, p_TL, p_TR],
+		WEST_DIR: [p_TL, p_TR, p_BR, p_BL],
+	}
 	for e in elements:
 		try:
-			# Check if 'from' and 'to' bounds are present
 			if 'from' not in e or 'to' not in e:
 				raise ModelException(f"Element is missing required 'from' or 'to' bounds: {e}")
 
 			f_bounds = e['from']  # [x1, y1, z1]
-			t_bounds = e['to']	  # [x2, y2, z2]
+			t_bounds = e['to']    # [x2, y2, z2]
 
-			# Check if bounds are lists of 3 points
 			if not isinstance(f_bounds, list) or len(f_bounds) != 3:
 				raise ModelException(f"Invalid 'from' bounds format: {f_bounds}")
 			if not isinstance(t_bounds, list) or len(t_bounds) != 3:
@@ -593,7 +516,6 @@ def add_model(
 
 			rotation = e.get("rotation")
 			if rotation is None or not isinstance(rotation, Dict):
-				# rotation default
 				rotation = {"angle": 0, "axis": "y", "origin": [8, 8, 8], "rescale": False}
 
 			origin, axis, angle, rescale = rotation['origin'], rotation['axis'], rotation['angle'], rotation.get('rescale', False)
@@ -607,14 +529,15 @@ def add_model(
 			elif not isinstance (rescale, bool):
 				raise ModelException(f"Rotatio rescale invalid: {rescale}")
 
-			element = add_element(f_bounds, t_bounds, origin, axis, angle, rescale)
-			verts = [bm.verts.new(v) for v in element[0]]  # add a new vert
+			e_verts = get_elem_verts(f_bounds, t_bounds, Vector(origin), axis, angle, rescale)
+
+			# Will always be eight elements, since
+			# e_verts is a tuple of 8 vectors.
+			verts = [bm.verts.new(v) for v in e_verts]  # add a new vert
 
 			faces = e.get("faces")
-			for i in range(len(element[2])):
+			for i, f in enumerate(FACE_VERT_INDICES):
 				try:
-					f = element[2][i]
-					
 					if not faces or not isinstance(faces, Dict):
 						continue
 
@@ -624,27 +547,19 @@ def add_model(
 						continue
 
 					face_mat = d_face.get("texture")
-
 					if not face_mat:
 						continue
 					elif not isinstance(face_mat, str):
 						continue
 
-					# --- MATERIAL ASSIGNMENT LOGIC ---
 					mat_index = None
-
 					if textures is not None:
-						# Case A: Textures block exists in JSON (even if empty or partial)
-						# If resolution fails, DO NOT assign material
 						resolved_key = get_final_texture_key(face_mat, textures)
-
-						# Pass Up Error
 						if isinstance(resolved_key, MCprepError):
 							return resolved_key
 
 						if resolved_key:
 							mat_key_to_find = f"#{resolved_key}"
-
 							if face_mat != mat_key_to_find:
 								env.log(f"Remap: {face_mat} -> {mat_key_to_find}", vv_only=True)
 
@@ -654,244 +569,112 @@ def add_model(
 								env.log(f"Error while building face {face_name}: '{face_mat}' resolved to '{mat_key_to_find}' which is not in material list. Skipping assignment.")
 						else:
 							env.log(f"Error while building face {face_name}: '{face_mat}' could not be resolved. Skipping assignment.")
-
 					else:
-						# Case B: Textures block is COMPLETELY MISSING in JSON (textures is None)
-						# Generate placeholder material without image
-
-						# clean name (e.g., "#north" -> "north")
 						clean_tex_name = face_mat.lstrip('#')
 						placeholder_name = f"{obj_name}_{clean_tex_name}"
+						mat = add_get_material(placeholder_name, path="", use_name=True)
 
-						# Check if material exists or create it (without image texture)
-						mat = bpy.data.materials.get(placeholder_name)
-						if mat is None:
-							mat = add_get_material(placeholder_name, path="", use_name=True)
-
-						# Assign to object if not present
 						if mat:
 							if mat.name not in obj_mats:
 								obj_mats.append(mat)
-
-							# Find the index in the object's material list
 							mat_index = obj_mats.find(mat.name)
 						else:
 							env.log(f"Failed to generate placeholder material {placeholder_name}")
 
-					# uv can be rotated 0, 90, 180, or 270 degrees
-					uv_rot = d_face.get("rotation", 0)
-					
-					print("UV rotation type", type(uv_rot))
-					if not isinstance(uv_rot, str) and not isinstance(uv_rot, int):
-						continue
-
-					# the index of the first uv cord,
-					# the rotation is achieved by shifting the order of the uv coords
-					#
-					# Also only convert if needed, and use integer division
-					uv_idx = uv_rot // 90 if isinstance(uv_rot, int) else int(uv_rot) // 90
-
-					uv_coords = d_face.get("uv")  # in the format [x1, y1, x2, y2]
-					if isinstance(uv_coords, str):
-						continue
-
-					# --- UV Calculation Algorithm Overview ---
-					# Minecraft UVs use a 0-16 scale, where V=0 is the top edge (Y-max).
-					# 1. Auto-UV: Calculates UV [u_min, v_min, u_max, v_max] based on the
-					#	 element's bounding box ('from'/'to' vectors).
-					# 2. Conversion: Converts Minecraft's 0-16 UV scale to Blender's 0-1 UV
-					#	 scale. Note that the V-axis is flipped (1 - MC_V ÷ 16) to match Blender's
-					#	 convention (V=1 at the top).
-					# 3. Corner Definition: Defines the four corners (TL, TR, BR, BL) in 0-1 Blender
-					#	 UV space.
-					# 4. Base Ordering: Defines the initial ordering of these corners (uvs_base) for
-					#	 the specific face direction, accounting for MC's default face-to-UV mapping
-					#	 conventions.
-					# 5. Rotation: Applies the `uv_rot` (0, 90, 180, 270) by cyclically shifting the
-					#	 corner order (uvs_rot).
-					# 6. Mirroring/Flipping: Applies face-specific mirroring (X and/or Y axes) to correct
-					#	 orientation between MC model format and Blender's mesh structure.
-					# ---------------------------------------
-
-					if uv_coords is None:
-						# Auto-calculate proportional UVs (0-16 scale) based on element bounds
-						# MC UV convention: (u_min, v_min, u_max, v_max). V is measured from 0 at the top.
-						if face_name in (NORTH_DIR, SOUTH_DIR):
-							# U maps to X, V maps to Y (height). V is 16-Y (flipped V for MC texture coords).
-							uv_coords = [f_bounds[0], 16 - t_bounds[1], t_bounds[0], 16 - f_bounds[1]]
-						elif face_name in (WEST_DIR, EAST_DIR):
-							# U maps to Z, V maps to Y (height). V is 16-Y (flipped V for MC texture coords).
-							uv_coords = [f_bounds[2], 16 - t_bounds[1], t_bounds[2], 16 - f_bounds[1]]
-						elif face_name in (UP_DIR, DOWN_DIR):
-							# U maps to X, V maps to Z (depth).
-							uv_coords = [f_bounds[0], f_bounds[2], t_bounds[0], t_bounds[2]]
-						else:
-							env.log(f"Unknown face direction '{face_name}'. Defaulting UV mapping")
-							uv_coords = [0, 0, 16, 16]
-
-					# = UV Corner Definition =
-					# Convert MC UV (0-16) to Blender UV (0-1) and flip V accordingly.
-					u_min = uv_coords[0] / 16
-					u_max = uv_coords[2] / 16
-					v_max = 1 - (uv_coords[1] / 16)	 # Blender Top V
-					v_min = 1 - (uv_coords[3] / 16)	 # Blender Bottom V
-
-					# Define the four corners
-					p_TL = (u_min, v_max)  # Top Left
-					p_TR = (u_max, v_max)  # Top Right
-					p_BR = (u_max, v_min)  # Bottom Right
-					p_BL = (u_min, v_min)  # Bottom Left
-
-					# Face-specific base ordering (maps Tex-corners -> face loop positions)
-					if face_name == UP_DIR:	 # Y+ (V-flip and U-flip)
-						uvs_base = [p_TR, p_TL, p_BL, p_BR]
-					elif face_name == DOWN_DIR:	 # Y- (V-flip and U-flip)
-						uvs_base = [p_BL, p_BR, p_TR, p_TL]
-					elif face_name == NORTH_DIR:  # Z- (V-flip)
-						uvs_base = [p_TL, p_TR, p_BR, p_BL]
-					elif face_name == SOUTH_DIR:  # Z+ (V-flip and U-flip)
-						uvs_base = [p_BR, p_BL, p_TL, p_TR]
-					elif face_name == EAST_DIR:	 # X+ (V-flip and U-flip)
-						uvs_base = [p_BR, p_BL, p_TL, p_TR]
-					elif face_name == WEST_DIR:	 # X- (V-flip)
-						uvs_base = [p_TL, p_TR, p_BR, p_BL]
-					else:
-						# Default fallback (should not happen, just in case though)
-						env.log(f"Used default fallback for UV base on {obj_name}")
-						uvs_base = [p_TL, p_TR, p_BR, p_BL]
-
-					# Reverse vertex order for downward faces before creation — keeps UVs intact
-					f_for_face = list(f)
-					if face_name == DOWN_DIR:
-						f_for_face = list(reversed(f_for_face))
-
-					if len(f_for_face) != 4:
-						env.log(f"Face vertex index list expected 4 elements, but got {len(f_for_face)}. Skipping face.")
-						continue
-
-					face_verts = []
-					out_of_bounds = False
-					for vert_idx in f_for_face:
-						if 0 <= vert_idx < len(verts):
-							face_verts.append(verts[vert_idx])
-						else:
-							env.log(f"Vertex index {vert_idx} is out of bounds (0 to {len(verts) - 1}). Skipping face.")
-							out_of_bounds = True
-							break  # No need to keep checking this face
-					if out_of_bounds:
-						continue
+					# Bounds checks are not
+					# needed here, because verts
+					# can only have eight vertices,
+					# and f comes from FACE_VERT_INDICES,
+					# which never has an index above
+					# 7 (element 8).
+					face_verts = tuple((verts[vi] for vi in f))
 					try:
-						face = bm.faces.new(tuple(face_verts))
-						# Only assign the material if successfully resolved/created one
+						face = bm.faces.new(face_verts)
 						if mat_index is not None and mat_index >= 0:
 							face.material_index = mat_index
 					except ValueError as e:
 						env.log(f"Failed to create BMesh face: {e}. Skipping.")
 						continue
-
 					face.normal_update()
 
 					# Give slight offset by normal for overlay geometry
 					if face_mat == "#overlay":
 						bmesh.ops.translate(bm, verts=face.verts, vec=0.0025 * face.normal)
 
-					# Apply rotation shift (uv_idx) with bounds check
-					uvs_rot = []
-					if uvs_base and len(uvs_base) > 0:
-						uvs_rot = [uvs_base[(k + uv_idx) % len(uvs_base)] for k in range(len(uvs_base))]
-					else:
-						env.log("Warning: Empty uvs_base, skipping UV rotation.")
+					
+					uv_rot = d_face.get("rotation", 0)
+					if not isinstance(uv_rot, int):
+						continue
 
-					# Mirror axis per-face (to fix convention mismatches)
-					mirror_axis = None
-					if face_name in (NORTH_DIR, WEST_DIR, DOWN_DIR):
-						mirror_axis = "Y"
+					# UVs can only be rotated in
+					# 90 degree increments.
+					uv_idx = uv_rot // 90
+
+					uv_coords = d_face.get("uv")  # in the format [x1, y1, x2, y2]
+					if isinstance(uv_coords, str):
+						continue
+
+					# Auto-UV Calculation
+					# 1. Calculate in-game UVs based on `from` and `to` vectors.
+					# 2. Normalize from the 0-16 scale (MC) to 0-1 scale (Blender).
+					# 3. Construct quad defining UVs.
+					# 4. Rotate UVs based on uv_rot. To be specific, we divide by
+					#    90 to determine how many places we need to shift elements.
+					# 5. Flip U or V across the center of the quad.
+					# 6. Scale V if the texture is taller than the width, such that
+					#    U and V will be the same size (a square).
+					U, V = 0, 1
+
+					# Auto-calculate proportional UVs (0-16 scale) based on element bounds
+					if uv_coords is None:
+						if face_name in (NORTH_DIR, SOUTH_DIR):
+							uv_coords = [f_bounds[0], 16 - t_bounds[1], t_bounds[0], 16 - f_bounds[1]]
+						elif face_name in (WEST_DIR, EAST_DIR):
+							uv_coords = [f_bounds[2], 16 - t_bounds[1], t_bounds[2], 16 - f_bounds[1]]
+						elif face_name in (UP_DIR, DOWN_DIR):
+							uv_coords = [f_bounds[0], f_bounds[2], t_bounds[0], t_bounds[2]]
+						else:
+							env.log(f"Unknown face direction '{face_name}'. Defaulting UV mapping")
+							uv_coords = [0, 0, 16, 16]
+
+					# Reshape the array so it looks like:
+					# [[u_min, v_max],
+					#  [u_max, v_min]]
+					normalized_uvs = np.array(uv_coords, dtype=np.float64).reshape((2, 2)) / 16.0
+					normalized_uvs[:, V] = 1.0 - normalized_uvs[:, V]
+
+					# Final array will look something like:
+					# [[u_min, v_max],
+					#  [u_max, v_max],
+					#  [u_max, v_min],
+					#  [u_min, v_min]]
+					base_points = np.column_stack((
+						normalized_uvs[[0, 1, 1, 0], 0],
+						normalized_uvs[[0, 0, 1, 1], 1]
+					))
+					point_order = FACE_UV_ORDER.get(face_name, [p_TL, p_TR, p_BR, p_BL])
+					uvs = base_points[point_order]
+
+					# Apply rotation shift
+					uvs = np.roll(uvs, -uv_idx, axis=0)
+					center = uvs.mean(axis=0)
+					if face_name in (NORTH_DIR, WEST_DIR):
+						uvs[:, U] = center[U] - (uvs[:, U] - center[U])
 					elif face_name in (EAST_DIR, SOUTH_DIR):
-						mirror_axis = "X"
+						uvs[:, V] = center[V] - (uvs[:, V] - center[V])
 
-					# If mirroring, get UV island median and mirror around point.
-					if mirror_axis is not None:
-						mx = sum(p[0] for p in uvs_rot) / len(uvs_rot)
-						my = sum(p[1] for p in uvs_rot) / len(uvs_rot)
-						uvs_final = []
-						for (x, y) in uvs_rot:
-							if mirror_axis == "X":
-								nx = 2 * mx - x		# mirror horizontally
-								ny = y
-							else:
-								nx = x
-								ny = 2 * my - y		  # mirror vertically
-							uvs_final.append((nx, ny))
-					else:
-						uvs_final = uvs_rot
-
-					# For cardinal faces (north/south/east/west) mirror over both axes
-					if face_name in (NORTH_DIR, SOUTH_DIR, EAST_DIR, WEST_DIR):
-						mx = sum(p[0] for p in uvs_final) / len(uvs_final)
-						my = sum(p[1] for p in uvs_final) / len(uvs_final)
-						uvs_final = [(2 * mx - x, 2 * my - y) for x, y in uvs_final]
-
-					# Flip UV for 'down' face (V-axis flip)
-					elif face_name == DOWN_DIR:
-						mx = sum(p[0] for p in uvs_final) / len(uvs_final)
-						my = sum(p[1] for p in uvs_final) / len(uvs_final)
-						uvs_final = [(x, 2 * my - y) for (x, y) in uvs_final]
-
-					# Assign the final computed UVs to the face loops
-					if not uvs_final:
-						env.log("Warning: Empty uvs_final, skipping UV assignment for this face.")
-					else:
-						for j, loop in enumerate(face.loops):
-							# Bounds check before assignment
-							if j >= len(uvs_final):
-								env.log(f"UV index {j} out of bounds for computed UVs (size: {len(uvs_final)}). Skipping assignment.")
-								break
-
-							try:
-								_ = loop[uv_layer]
-							except KeyError:
-								env.log("Warning: UV layer not found on loop; skipping UV assignment.")
-								continue
-
-							if (j % len(uvs_final)) < 0 or (j % len(uvs_final)) >= len(uvs_final):
-								env.log(f"Error assigning UV to loop {j}: Out of Bounds")
-								continue
-							loop[uv_layer].uv = uvs_final[j % len(uvs_final)]
-
-					# Adjusting the uv scaling
-					# Check if valid material assigned to face before trying to access nodes
+					# Scale vertically if the texture is animated
 					if mat_index is not None and len(obj_mats) > mat_index:
 						mat_obj = obj_mats[mat_index]
 						if mat_obj and mat_obj.node_tree:
 							node = mat_obj.node_tree.nodes.get('Diffuse Texture')
-							# Skip if the image texture node is blank/missing
-							if node and node.image:
-								scale = 1
+							if node and node.image and node.image.size[0] < node.image.size[1]:
+								v_scale = node.image.size[0] / node.image.size[1]
+								uvs[:, V] = 1.0 - (1.0 - uvs[:, V]) * v_scale
 
-								img_size = node.image.size
-
-								if img_size[0] < img_size[1]:	# Only need to scale if image Height is smaller than Width.
-
-									scale = (img_size[0] / img_size[1])
-									face_pivot = (0, 1)	 # OpenGL UV
-									scale_factor_uv = (1, scale)
-
-									# Starts doing uv scaling from a pivot location
-									for loop in face.loops:
-										uv = loop[uv_layer].uv
-										u, v = uv
-
-										# Translate to pivot
-										translated_u = u - face_pivot[0]
-										translated_v = v - face_pivot[1]
-
-										# Scale
-										scaled_u = translated_u * scale_factor_uv[0]
-										scaled_v = translated_v * scale_factor_uv[1]
-
-										# Translate back
-										loop[uv_layer].uv = (scaled_u + face_pivot[0], scaled_v + face_pivot[1])
-
+					for loop, uv in zip(face.loops, uvs):
+						loop[uv_layer].uv = uv
+					
 				except Exception as face_exc:
 					(line, file) = env.current_line_and_file()
 					return MCprepError(Exception(), line, file, f"Error while building face {FACE_DIRECTIONS[i]}: '{face_exc}'")
@@ -905,11 +688,9 @@ def add_model(
 	if textures and not textures.get("overlay"):
 		bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.005)
 
-	# make the bmesh the object's mesh
 	bm.to_mesh(mesh)
 	bm.free()
-
-	return 0, obj
+	return obj
 
 # -----------------------------------------------------------------------------
 # UI and resource pack management.
@@ -924,64 +705,60 @@ def update_model_list(context: Context):
 	available.
 	"""
 	scn_props = context.scene.mcprep_props
-	sorted_models = []	# Struc of model, name, description
 	addon_prefs = util.get_user_preferences()
 
 	active_pack = bpy.path.abspath(context.scene.mcprep_texturepack_path)
-	active_pack = os.path.join(
-		active_pack, "assets", "minecraft", "models", "block")
+	active_pack = Path(active_pack, "assets", "minecraft", "models", "block")
 
 	base_pack = bpy.path.abspath(addon_prefs.custom_texturepack_path)
-	base_pack = os.path.join(
-		base_pack, "assets", "minecraft", "models", "block")
+	base_pack = Path(base_pack, "assets", "minecraft", "models", "block")
 
-	if not os.path.isdir(active_pack):
+	if not active_pack.is_dir():
 		scn_props.model_list.clear()
 		scn_props.model_list_index = 0
 		env.log(f"No models found for active path {active_pack}")
 		return
-	base_has_models = os.path.isdir(base_pack)
 
 	active_models = [
-		model for model in os.listdir(active_pack)
-		if os.path.isfile(os.path.join(active_pack, model))
-		and model.lower().endswith(".json")]
+		model for model in active_pack.iterdir()
+		if model.is_file() and model.suffix == ".json"
+    ]
 
-	if base_has_models:
+	if base_pack.is_dir():
 		base_models = [
-			model for model in os.listdir(active_pack)
-			if os.path.isfile(os.path.join(active_pack, model))
-			and model.lower().endswith(".json")]
+			model for model in base_pack.iterdir()
+			if model.is_file() and model.suffix == ".json"
+		]
 	else:
 		env.log(f"Base resource pack has no models folder: {base_pack}")
 		base_models = []
 
-	sorted_models = [
-		os.path.join(active_pack, model) for model in active_models]
-	# Add the fallback models not defined by active pack.
-	sorted_models += [
-		os.path.join(base_pack, model) for model in base_models
-		if model not in active_models]
-
+	sorted_models = [Path(active_pack, model) for model in active_models]
+	sorted_models += [Path(base_pack, model) for model in base_models
+						if model not in active_models]
 	sorted_models = sorted(sorted_models)
 
-	# now re-populate the UI list
 	scn_props.model_list.clear()
 	for model in sorted_models:
-		name = os.path.splitext(os.path.basename(model))[0]
+		name = model.stem
 
-		# Filter out models that can't spawn. Typically those that reference
-		# #fire or the likes in the file.
-		# These blocks just don't make sense to put in the for "unspawnable_for_now"
-		# - Template base of that block for example candle, cake with candles, fence
-		# - Orient blocks base, cube same as orientable (no texture)
-		# - Light blocks are just special no geometry block with 15 states of light levels
-		# - Shulkers, hanging signs, signs are entities, put it here for now since they have a lot of variants
-		# - "pitcher_crop_top_stage_" is a top part of a double plant. I have no idea why it has no geometry.
-		# - custom_fence_ not sure what even used for
-		# - stem_growth and stem_fruit are used for pumpkin and melon stem models
-		# - block is a base for every block in the game. Same for the slab bases
-		# - Air, barrier, structure void, skull have no geometry
+		# Filter out models that can't spawn. Typically those that
+		# reference #fire or the like in the file.
+		# These blocks just don't make sense to put in the for
+		# "unspawnable_for_now":
+		# - Template base of that block for example candle, cake with
+		#   candles, fence.
+		# - Orient blocks base, cube same as orientable (no texture).
+		# - Light blocks are just special no geometry block with 15
+		#   states of light levels.
+		# - Shulkers, hanging signs, signs are entities, put it here for
+		#   now since they have a lot of variants.
+		# - "pitcher_crop_top_stage_" is a top part of a double plant. I
+		#   have no idea why it has no geometry.
+		# - custom_fence_ not sure what even used for.
+		# - stem_growth and stem_fruit are used for pumpkin and melon stem models.
+		# - block is a base for every block in the game. Same for the slab bases.
+		# - Air, barrier, structure void, skull have no geometry.
 		is_contains = re.search(
 			r"template_|orientable|cube_|\
 			_shulker_box|_sign|\
@@ -1004,10 +781,9 @@ def update_model_list(context: Context):
 			continue
 
 		item = scn_props.model_list.add()
-		item.filepath = model
+		item.filepath = str(model)
 		item.name = name
-		item.description = "Spawn a {} model from active resource pack".format(
-			name)
+		item.description = f"Spawn a {name} model from active resource pack"
 
 	if scn_props.model_list_index >= len(scn_props.model_list):
 		scn_props.model_list_index = len(scn_props.model_list) - 1
@@ -1073,16 +849,9 @@ class ModelSpawnBase():
 			return MCprepError(Exception(), line, file, f"File is not JSON: {filepath}")
 
 		try:
-			result = add_model(filepath, filename)
-
-			if isinstance(result, MCprepError):
-				return result
-
-			r, obj = result
-			if r:
-				line, file = env.current_line_and_file()
-				return MCprepError(Exception(), line, file, "JSON model does not contain any actual geometry")
-
+			obj = add_model(filepath, filename)
+			if isinstance(obj, MCprepError):
+				return obj
 		except ModelException as e:
 			line, file = env.current_line_and_file()
 			return MCprepError(ModelException(), line, file, f"Encountered error: {e}")
