@@ -434,31 +434,29 @@ def read_model(
 	textures: Optional[Texture] = None
 
 	parent = obj_data.get("parent")
-	if parent is not None:
-		# None of these parents have defined geometry
-		if parent in ("builtin/generated", "item/generated", "builtin/entity"):
-			pass
+
+	# None of these parents have defined geometry
+	if parent not in (None, "builtin/generated", "item/generated", "builtin/entity"):
+		if len(parent.split(":")) == 1:
+			namespace = "minecraft"
+			parent_filepath = parent
 		else:
-			if len(parent.split(":")) == 1:
-				namespace = "minecraft"
-				parent_filepath = parent
-			else:
-				namespace = parent.split(":")[0]
-				parent_filepath = parent.split(":")[1]
+			namespace = parent.split(":")[0]
+			parent_filepath = parent.split(":")[1]
 
-			models_dir = Path("assets", namespace, "models", f"{parent_filepath}.json")
-			target_path = Path(targets_folder, models_dir)
-			active_path = Path(resource_folder, models_dir)
-			base_path = Path(fallback_folder, models_dir)
+		models_dir = Path("assets", namespace, "models", f"{parent_filepath}.json")
+		target_path = Path(targets_folder, models_dir)
+		active_path = Path(resource_folder, models_dir)
+		base_path = Path(fallback_folder, models_dir)
 
-			if target_path.is_file():
-				elements, textures = read_model(context, target_path)
-			if active_path.is_file():
-				elements, textures = read_model(context, active_path)
-			elif base_path.is_file():
-				elements, textures = read_model(context, base_path)
-			else:
-				env.log(f"Failed to find mcmodel file {parent_filepath}")
+		if target_path.is_file():
+			elements, textures = read_model(context, target_path)
+		if active_path.is_file():
+			elements, textures = read_model(context, active_path)
+		elif base_path.is_file():
+			elements, textures = read_model(context, base_path)
+		else:
+			env.log(f"Failed to find mcmodel file {parent_filepath}")
 
 	current_elements: Element = obj_data.get("elements")
 	if current_elements is not None:
