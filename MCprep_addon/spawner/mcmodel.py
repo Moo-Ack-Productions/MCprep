@@ -543,16 +543,29 @@ def add_model(
 	bm = bmesh.new()
 	mesh.uv_layers.new()
 	uv_layer = bm.loops.layers.uv.verify()
+
+	# Indexes of base points
+	# for UVs. We contruct it
+	# here once so we can avoid
+	# having to do it on each loop
+	# iteration.
+	p_TL, p_TR, p_BR, p_BL = 0, 1, 2, 3
+	FACE_UV_ORDER = {
+		UP_DIR: [p_TR, p_TL, p_BL, p_BR],
+		DOWN_DIR: [p_BL, p_BR, p_TR, p_TL],
+		NORTH_DIR: [p_TL, p_TR, p_BR, p_BL],
+		SOUTH_DIR: [p_BR, p_BL, p_TL, p_TR],
+		EAST_DIR: [p_BR, p_BL, p_TL, p_TR],
+		WEST_DIR: [p_TL, p_TR, p_BR, p_BL],
+	}
 	for e in elements:
 		try:
-			# Check if 'from' and 'to' bounds are present
 			if 'from' not in e or 'to' not in e:
 				raise ModelException(f"Element is missing required 'from' or 'to' bounds: {e}")
 
 			f_bounds = e['from']  # [x1, y1, z1]
 			t_bounds = e['to']    # [x2, y2, z2]
 
-			# Check if bounds are lists of 3 points
 			if not isinstance(f_bounds, list) or len(f_bounds) != 3:
 				raise ModelException(f"Invalid 'from' bounds format: {f_bounds}")
 			if not isinstance(t_bounds, list) or len(t_bounds) != 3:
@@ -716,23 +729,18 @@ def add_model(
 					#  [u_max, v_min]]
 					normalized_uvs = np.array(uv_coords, dtype=np.float64).reshape((2, 2)) / 16.0
 					normalized_uvs[:, V] = 1.0 - normalized_uvs[:, V]
-					(u_min, v_max), (u_max, v_min) = normalized_uvs
-					p_TL, p_TR, p_BR, p_BL = np.array([
-						[u_min, v_max],
-						[u_max, v_max],
-						[u_max, v_min],
-						[u_min, v_min],
-					], dtype=np.float64)
 
-					FACE_UV_ORDER = {
-						UP_DIR: [p_TR, p_TL, p_BL, p_BR],
-						DOWN_DIR: [p_BL, p_BR, p_TR, p_TL],
-						NORTH_DIR: [p_TL, p_TR, p_BR, p_BL],
-						SOUTH_DIR: [p_BR, p_BL, p_TL, p_TR],
-						EAST_DIR: [p_BR, p_BL, p_TL, p_TR],
-						WEST_DIR: [p_TL, p_TR, p_BR, p_BL],
-					}
-					uvs = np.array(FACE_UV_ORDER.get(face_name, [p_TL, p_TR, p_BR, p_BL]))
+					# Final array will look something like:
+					# [[u_min, v_max],
+					#  [u_max, v_max],
+					#  [u_max, v_min],
+					#  [u_min, v_min]]
+					base_points = np.column_stack((
+						normalized_uvs[[0, 1, 1, 0], 0],
+						normalized_uvs[[0, 0, 1, 1], 1]
+					))
+					point_order = FACE_UV_ORDER.get(face_name, [p_TL, p_TR, p_BR, p_BL])
+					uvs = base_points[point_order]
 
 					# Apply rotation shift
 					uvs = np.roll(uvs, -uv_idx, axis=0)
