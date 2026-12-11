@@ -153,13 +153,8 @@ def add_get_material(
 	if mat is None and err:
 		env.log("Failed to fetch any generated material")
 		return None
-
 	passes = generate.get_textures(mat)
-	# In most case Minecraft JSON material
-	# do not use PBR passes, so set it to None
-	for pass_name in passes:
-		if pass_name != "diffuse":
-			passes[pass_name] = None
+
 	# Prep material
 	# Halt if no diffuse image found
 	if engine == 'CYCLES' or engine == 'BLENDER_EEVEE' or engine == 'BLENDER_EEVEE_NEXT':
