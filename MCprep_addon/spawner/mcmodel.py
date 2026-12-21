@@ -447,7 +447,8 @@ def read_model(
 	return elements, textures
 
 def add_model(
-	model_filepath: Path, obj_name: str = "MinecraftModel") -> Union[bpy.types.Object, MCprepError]:
+	model_filepath: Path,
+    obj_name: str = "MinecraftModel") -> Union[bpy.types.Object, MCprepError]:
 	"""Primary function for generating a model from json file."""
 
 	collection = bpy.context.collection
@@ -458,7 +459,8 @@ def add_model(
 
 	if elements is None:
 		line, file = env.current_line_and_file()
-		return MCprepError(ModelException(), line, file, "JSON model does not contain any actual geometry")
+		return MCprepError(ModelException(), line, file,
+					 "JSON model does not contain any actual geometry")
 	mesh = bpy.data.meshes.new(obj_name)
 	obj = bpy.data.objects.new(obj_name, mesh)
 	collection.objects.link(obj)
@@ -470,17 +472,23 @@ def add_model(
 	materials: list[str] = []
 	if textures:
 		for img in textures:
-			# Only allow 'particle' texture if it is actually used by an element face.
-			if img != "particle" or (any("#particle" in str(e) for e in elements)):
+			# Only allow 'particle' texture if it is actually used by
+			# an element face.
+			if (img != "particle"
+				or (any("#particle" in str(e) for e in elements))):
 				mat_key = f"#{img}"
 
 				if mat_key in materials:
 					continue
-				tex_pth = locate_image(bpy.context, textures, img, str(model_filepath))
+				tex_pth = locate_image(bpy.context,
+										textures,
+										img,
+										str(model_filepath))
 				if isinstance(tex_pth, MCprepError):
 					return tex_pth
 
-				# Use unique name for non-particle textures if multiple textures exist
+				# Use unique name for non-particle textures if multiple
+				# textures exist
 				if len(textures) > 1 and img != "particle":
 					name = f"{obj_name}_{img}"
 				else:
@@ -504,11 +512,8 @@ def add_model(
 	mesh.uv_layers.new()
 	uv_layer = bm.loops.layers.uv.verify()
 
-	# Indexes of base points
-	# for UVs. We contruct it
-	# here once so we can avoid
-	# having to do it on each loop
-	# iteration.
+	# Indexes of base points for UVs. We contruct it here once so we can avoid
+	# having to do it on each loop iteration.
 	p_TL, p_TR, p_BR, p_BL = 0, 1, 2, 3
 	FACE_UV_ORDER = {
 		UP_DIR: [p_TR, p_TL, p_BL, p_BR],
@@ -521,7 +526,8 @@ def add_model(
 	for e in elements:
 		try:
 			if 'from' not in e or 'to' not in e:
-				raise ModelException(f"Element is missing required 'from' or 'to' bounds: {e}")
+				raise ModelException("Element is missing required 'from'"
+									  f"or 'to' bounds: {e}")
 
 			f_bounds = e['from']  # [x1, y1, z1]
 			t_bounds = e['to']    # [x2, y2, z2]
@@ -533,9 +539,17 @@ def add_model(
 
 			rotation = e.get("rotation")
 			if rotation is None or not isinstance(rotation, Dict):
-				rotation = {"angle": 0, "axis": "y", "origin": [8, 8, 8], "rescale": False}
+				rotation = {
+						"angle": 0,
+						"axis": "y",
+						"origin": [8, 8, 8],
+						"rescale": False
+						}
 
-			origin, axis, angle, rescale = rotation['origin'], rotation['axis'], rotation['angle'], rotation.get('rescale', False)
+			origin = rotation['origin'],
+			axis = rotation['axis']
+			angle = rotation['angle']
+			rescale = rotation.get('rescale', False)
 			
 			if not isinstance(origin, List):
 				raise ModelException(f"Rotation origin invaid: {origin}")
@@ -546,12 +560,14 @@ def add_model(
 			elif not isinstance (rescale, bool):
 				raise ModelException(f"Rotatio rescale invalid: {rescale}")
 
-			e_verts = get_elem_verts(f_bounds, t_bounds, Vector(origin), axis, angle, rescale)
+			e_verts = get_elem_verts(f_bounds,
+									t_bounds,
+									Vector(origin),
+									axis,
+									angle,
+									rescale)
 
-			# Will always be eight elements, since
-			# e_verts is a tuple of 8 vectors.
-			verts = [bm.verts.new(v) for v in e_verts]  # add a new vert
-
+			verts = [bm.verts.new(v) for v in e_verts]
 			faces = e.get("faces")
 			for i, f in enumerate(FACE_VERT_INDICES):
 				try:
@@ -559,7 +575,8 @@ def add_model(
 						continue
 
 					face_name = FACE_DIRECTIONS[i]
-					d_face = cast(Dict[str, Union[str, List[int]]], faces.get(face_name))
+					d_face = cast(Dict[str, Union[str, List[int]]],
+								faces.get(face_name))
 					if not d_face:
 						continue
 
@@ -578,32 +595,36 @@ def add_model(
 						if resolved_key:
 							mat_key_to_find = f"#{resolved_key}"
 							if face_mat != mat_key_to_find:
-								env.log(f"Remap: {face_mat} -> {mat_key_to_find}", vv_only=True)
+								env.log(f"Remap: {face_mat} -> {mat_key_to_find}",
+									vv_only=True)
 
 							if mat_key_to_find in materials:
 								mat_index = materials.index(mat_key_to_find)
 							else:
-								env.log(f"Error while building face {face_name}: '{face_mat}' resolved to '{mat_key_to_find}' which is not in material list. Skipping assignment.")
+								env.log("Error while building face"
+								 f"{face_name}: '{face_mat}' resolved to"
+								 f"'{mat_key_to_find}' which is not in material"
+								  "list. Skipping assignment.")
 						else:
-							env.log(f"Error while building face {face_name}: '{face_mat}' could not be resolved. Skipping assignment.")
+							env.log(f"Error while building face {face_name}:"
+								f"'{face_mat}' could not be resolved."
+								"Skippingassignment.")
 					else:
 						clean_tex_name = face_mat.lstrip('#')
 						placeholder_name = f"{obj_name}_{clean_tex_name}"
-						mat = add_get_material(placeholder_name, path="", use_name=True)
+						mat = add_get_material(placeholder_name, path="",
+								use_name=True)
 
 						if mat:
 							if mat.name not in obj_mats:
 								obj_mats.append(mat)
 							mat_index = obj_mats.find(mat.name)
 						else:
-							env.log(f"Failed to generate placeholder material {placeholder_name}")
+							env.log("Failed to generate placeholder material"
+								f"{placeholder_name}")
 
-					# Bounds checks are not
-					# needed here, because verts
-					# can only have eight vertices,
-					# and f comes from FACE_VERT_INDICES,
-					# which never has an index above
-					# 7 (element 8).
+					# verts is guaranteed to have 8 vertices, while f comes
+					# from FACE_VERT_INDICES.
 					face_verts = tuple((verts[vi] for vi in f))
 					try:
 						face = bm.faces.new(face_verts)
@@ -616,7 +637,9 @@ def add_model(
 
 					# Give slight offset by normal for overlay geometry
 					if face_mat == "#overlay":
-						bmesh.ops.translate(bm, verts=face.verts, vec=0.0025 * face.normal)
+						bmesh.ops.translate(bm, 
+						  verts=face.verts,
+						  vec=0.0025 * face.normal)
 
 					
 					uv_rot = d_face.get("rotation", 0)
@@ -627,31 +650,49 @@ def add_model(
 					# 90 degree increments.
 					uv_idx = uv_rot // 90
 
-					uv_coords = d_face.get("uv")  # in the format [x1, y1, x2, y2]
+					uv_coords = d_face.get("uv")  # in the format x1, y1, x2, y2
 					if isinstance(uv_coords, str):
 						continue
 
 					# Auto-UV Calculation
 					# 1. Calculate in-game UVs based on `from` and `to` vectors.
-					# 2. Normalize from the 0-16 scale (MC) to 0-1 scale (Blender).
+					# 2. Normalize from the 0-16 scale (MC) to 0-1 scale
+					#    (Blender).
 					# 3. Construct quad defining UVs.
-					# 4. Rotate UVs based on uv_rot. To be specific, we divide by
-					#    90 to determine how many places we need to shift elements.
+					# 4. Rotate UVs based on uv_rot. To be specific, we divide
+					#    by 90 to determine how many places we need to shift
+					#    elements.
 					# 5. Flip U or V across the center of the quad.
-					# 6. Scale V if the texture is taller than the width, such that
-					#    U and V will be the same size (a square).
+					# 6. Scale V if the texture is taller than the width, such
+					#    that U and V will be the same size (a square).
 					U, V = 0, 1
 
 					# Auto-calculate proportional UVs (0-16 scale) based on element bounds
 					if uv_coords is None:
 						if face_name in (NORTH_DIR, SOUTH_DIR):
-							uv_coords = [f_bounds[0], 16 - t_bounds[1], t_bounds[0], 16 - f_bounds[1]]
+							uv_coords = [
+										f_bounds[0],
+										16 - t_bounds[1],
+										t_bounds[0],
+										16 - f_bounds[1]
+									]
 						elif face_name in (WEST_DIR, EAST_DIR):
-							uv_coords = [f_bounds[2], 16 - t_bounds[1], t_bounds[2], 16 - f_bounds[1]]
+							uv_coords = [
+										f_bounds[2],
+										16 - t_bounds[1],
+										t_bounds[2],
+										16 - f_bounds[1]
+									]
 						elif face_name in (UP_DIR, DOWN_DIR):
-							uv_coords = [f_bounds[0], f_bounds[2], t_bounds[0], t_bounds[2]]
+							uv_coords = [
+									f_bounds[0],
+									f_bounds[2],
+									t_bounds[0],
+									t_bounds[2]
+								]
 						else:
-							env.log(f"Unknown face direction '{face_name}'. Defaulting UV mapping")
+							env.log(f"Unknown face direction '{face_name}'."
+									"Defaulting UV mapping")
 							uv_coords = [0, 0, 16, 16]
 
 					# Essentially we're defining FACE_UV_ORDER as a list of
@@ -662,7 +703,8 @@ def add_model(
 					# Reshape the array so it looks like:
 					# [[u_min, v_max],
 					#  [u_max, v_min]]
-					normalized_uvs = np.array(uv_coords, dtype=np.float64).reshape((2, 2)) / 16.0
+					normalized_uvs = (np.array(uv_coords, dtype=np.float64)
+									.reshape((2, 2))) / 16.0
 					normalized_uvs[:, V] = 1.0 - normalized_uvs[:, V]
 
 					# Final array will look something like:
@@ -674,7 +716,8 @@ def add_model(
 						normalized_uvs[[0, 1, 1, 0], 0],
 						normalized_uvs[[0, 0, 1, 1], 1]
 					))
-					point_order = FACE_UV_ORDER.get(face_name, [p_TL, p_TR, p_BR, p_BL])
+					point_order = FACE_UV_ORDER.get(face_name,
+									 [p_TL, p_TR, p_BR, p_BL])
 					uvs = base_points[point_order]
 
 					# Apply rotation shift
@@ -690,7 +733,8 @@ def add_model(
 						mat_obj = obj_mats[mat_index]
 						if mat_obj and mat_obj.node_tree:
 							node = mat_obj.node_tree.nodes.get('Diffuse Texture')
-							if node and node.image and node.image.size[0] < node.image.size[1]:
+							is_tall = node.image.size[0] < node.image.size[1]
+							if node and node.image and is_tall:
 								v_scale = node.image.size[0] / node.image.size[1]
 								uvs[:, V] = 1.0 - (1.0 - uvs[:, V]) * v_scale
 
@@ -699,11 +743,16 @@ def add_model(
 					
 				except Exception as face_exc:
 					(line, file) = env.current_line_and_file()
-					return MCprepError(Exception(), line, file, f"Error while building face {FACE_DIRECTIONS[i]}: '{face_exc}'")
+					return MCprepError(Exception(),
+						line, file,
+						f"Error while building face {FACE_DIRECTIONS[i]}:"
+						"'{face_exc}'")
 
 		except Exception as exc:
 			(line, file) = env.current_line_and_file()
-			return MCprepError(Exception(), line, file, f"Error during element build: {exc}.")
+			return MCprepError(Exception(),
+					  line, file,
+					  f"Error during element build: {exc}.")
 
 	# Quick way to clean the model, hopefully it doesn't cause any UV issues
 	# Ignore model has overlay geometry, causing issue
