@@ -637,6 +637,11 @@ def add_model(
 							env.log(f"Unknown face direction '{face_name}'. Defaulting UV mapping")
 							uv_coords = [0, 0, 16, 16]
 
+					# Essentially we're defining FACE_UV_ORDER as a list of
+					# indices to base_points, and construct the uvs array based
+					# on those indices. base_points and uvs are the same shape,
+					# just a different order.
+
 					# Reshape the array so it looks like:
 					# [[u_min, v_max],
 					#  [u_max, v_min]]
