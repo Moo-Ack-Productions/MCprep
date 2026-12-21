@@ -276,9 +276,12 @@ def get_final_texture_key(
 	return key
 
 def locate_image(
-	context: Context, textures: Dict[str, Union[str, Dict[str, str]]], img: str, model_filepath: str) -> Union[str, MCprepError]:
+	context: Context,
+	textures: Dict[str, Union[str, Dict[str, str]]],
+	img: str, model_filepath: str) -> Union[str, MCprepError]:
 	"""
-	Finds and returns the final texture path from a texture key/reference in the model JSON.
+	Finds and returns the final texture path from a texture key/reference in
+	the model JSON.
 	"""
 
 	# 1. Resolve texture key (#foo -> foo -> actual path)
@@ -290,7 +293,12 @@ def locate_image(
 	local_path = textures.get(final_key, textures.get(img, img))
 	if not isinstance(local_path, str) and "sprite" in local_path:
 		local_path = local_path["sprite"]
-	assert isinstance(local_path, str)
+
+	if not isinstance(local_path, str):
+		line, file = env.current_line_and_file()
+		return MCprepError(Exception(),
+							line, file,
+							f"Invalid texture path: {local_path}")
 
 	cleaned = normalize_texture_path(local_path)
 	cleaned_png = cleaned + ".png"
@@ -319,25 +327,30 @@ def locate_image(
 			# NORMAL PACK (with assets/)
 			candidate = root / "assets" / namespace / "textures" / tex_fragment
 			if candidate.is_file():
-				env.log(f"Texture found in model origin: {candidate}", vv_only=True)
+				env.log(f"Texture found in model origin: {candidate}",
+					vv_only=True)
 				return str(candidate)
 
 			# FLAT-PACK (not a normal structured pack)
 			flat1 = root / namespace / "textures" / tex_fragment
 			if flat1.is_file():
-				env.log(f"Texture found in model origin: {flat1}", vv_only=True)
+				env.log(f"Texture found in model origin: {flat1}",
+					vv_only=True)
 				return str(flat1)
 
 			flat2 = root / "textures" / tex_fragment
 			if flat2.is_file():
-				env.log(f"Texture found in model origin: {flat2}", vv_only=True)
+				env.log(f"Texture found in model origin: {flat2}",
+					vv_only=True)
 				return str(flat2)
 
 		# SEARCH ORDER B: Active Resource Pack
-		root = Path(bpy.path.abspath(context.scene.mcprep_texturepack_path)).resolve()
+		root_str = bpy.path.abspath(context.scene.mcprep_texturepack_path)
+		root = Path(root_str).resolve()
 		candidate = root / "assets" / namespace / "textures" / tex_fragment
 		if candidate.is_file():
-			env.log(f"Texture found in Active Resource Pack: {candidate}", vv_only=True)
+			env.log(f"Texture found in Active Resource Pack: {candidate}",
+				vv_only=True)
 			return str(candidate)
 
 		# SEARCH ORDER C: MCprep default texture pack
@@ -345,16 +358,20 @@ def locate_image(
 		root = Path(bpy.path.abspath(prefs.custom_texturepack_path)).resolve()
 		candidate = root / "assets" / namespace / "textures" / tex_fragment
 		if candidate.is_file():
-			env.log(f"Texture found in MCprep default texture pack: {candidate}", vv_only=True)
+			env.log(f"Texture found in MCprep default texture pack: {candidate}",
+				vv_only=True)
 			return str(candidate)
 
 	except Exception as e:
 		(line, file) = env.current_line_and_file()
-		return MCprepError(e, line, file, f"Error searching texture packs for '{img}': {e}")
+		return MCprepError(e, line, file,
+                     f"Error searching texture packs for '{img}': {e}")
 
 	# If nothing is found, return the last candidate path.
-	candidate = str(candidate if 'candidate' in locals() else model_path.parent / cleaned_png)
-	env.log(f"All Failed trying to find pack path, fallbacking to {candidate}", vv_only=True)
+	candidate = str(candidate if 'candidate' in locals()
+                        else model_path.parent / cleaned_png)
+	env.log(f"All Failed trying to find pack path, fallbacking to {candidate}",
+        vv_only=True)
 	return candidate
 
 def read_model(
