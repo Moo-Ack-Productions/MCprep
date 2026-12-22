@@ -10,7 +10,6 @@ from .blender_utils import (
 	get_collection_roots,
 	normalize_material_names,
 )
-from .debug import debug_log
 from .math_utils import VEC_DOWN_Y, VEC_UP_Z, build_orthonormal_basis
 from .meshswap_config import MaterialDirection, SpecialBlockType
 from .models import (
@@ -201,8 +200,6 @@ def calculate_block_transform(faces: List[FaceStruct], asset_prop: AssetProperti
 			if any(world_front.dot(norm) > 0.9 for norm in claimed_normals):
 				rotation_matrix @= ROT_90_Z
 				continue
-
-			debug_log(debug_level, f"Valid rotation found at {i * 90} degrees.")
 			break
 
 	return rotation_matrix.to_euler()

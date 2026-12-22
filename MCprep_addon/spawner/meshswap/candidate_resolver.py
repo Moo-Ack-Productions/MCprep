@@ -5,7 +5,6 @@ from typing import Dict, List, Optional, Set, Tuple
 from . import meshswap_config as cfg
 from .asset_io import checkExternal
 from .blender_utils import normalize_material_names
-from .debug import debug_log, print_debug_json
 from .meshswap_config import ScoreBounty
 from .models import (
 	AssetProperties,
@@ -61,9 +60,6 @@ def _check_fingerprint_match(
 			if is_match:
 				candidate_props = checkExternal(session, block_name)
 				if candidate_props:
-					debug_log(debug_level,
-						f"    Fingerprint Match: Identified as '{block_name}' (via {exporter_name})\nFingerprint: {material_fingerprint}\nCriteria: {criteria}",
-					)
 					return block_name, candidate_props
 
 	return None, None
@@ -94,7 +90,6 @@ def _get_best_scored_candidate(
 		}
 	)
 
-	debug_log(debug_level, f"    Checking if Candidates exist: {candidate_names}")
 	best_candidate, best_score, best_assets_props = None, float("-inf"), None
 
 	for cand_name in candidate_names:
@@ -107,9 +102,6 @@ def _get_best_scored_candidate(
 			best_candidate = cand_name
 			best_score = cand_score
 			best_assets_props = candidate_props
-
-	if best_candidate:
-		debug_log(debug_level, f"    Result: WINNER '{best_candidate}' via scoring.")
 
 	return best_candidate, best_assets_props
 
@@ -126,8 +118,6 @@ def score_candidate(block_name: str, materials: Tuple[str, ...], debug_level: in
 	score = 0
 	detected_state = None
 
-	debug_log(debug_level, f"	Scoring Candidate: '{block_name}'")
-
 	# 1. State Detection (e.g., 'on', 'open', 'lit')
 	for state_keyword in cfg.CANDIDATE_STATE_KEYWORDS:
 		if f"_{state_keyword}" in block_name or block_name.endswith(state_keyword):
@@ -136,18 +126,12 @@ def score_candidate(block_name: str, materials: Tuple[str, ...], debug_level: in
 
 	# 2. Auto-Win Check
 	if block_name in cfg.AUTO_WIN_OBJECT:
-		debug_log(debug_level, f"		+{ScoreBounty.AUTO_WIN_OBJECT}: Auto-win OBJECT match '{block_name}'")
 		return ScoreBounty.AUTO_WIN_OBJECT
 	elif not detected_state and block_name in cfg.AUTO_WIN_KEYWORDS:
-		debug_log(debug_level, f"		+{ScoreBounty.AUTO_WIN_KEYWORD}: Auto-win KEYWORD match '{block_name}'")
 		return ScoreBounty.AUTO_WIN_KEYWORD
 
 	# 3. Blacklist block Penalty
 	if block_name in cfg.CANDIDATE_BLOCK_PENALTY_BLACKLIST:
-		debug_log(
-			debug_level,
-			f"		-{ScoreBounty.BLOCK_BLACKLIST_PENALTY}: Blacklist block penalty for '{block_name}'",
-		)
 		score -= ScoreBounty.BLOCK_BLACKLIST_PENALTY
 
 	# 4. Material Matching Loop
@@ -157,45 +141,26 @@ def score_candidate(block_name: str, materials: Tuple[str, ...], debug_level: in
 		# Blacklist material Penalty
 		if material_name in cfg.MATERIAL_PENALTY_BLACKLIST:
 			score -= ScoreBounty.MATERIAL_BLACKLIST_PENALTY
-			debug_log(
-				debug_level,
-				f"		-{ScoreBounty.MATERIAL_BLACKLIST_PENALTY}: Blacklist material penalty for '{material_name}'",
-			)
 			continue
 
 		# State Match (Bonus if state (ex. 'lit') material matches state block)
 		if state_suffix and (state_suffix in material_name or material_name.endswith(detected_state)):
 			score += ScoreBounty.STATE_MATCH
-			debug_log(
-				debug_level,
-				f"		+{ScoreBounty.STATE_MATCH}: State keyword '{detected_state}' matches in material '{material_name}'",
-			)
 
 		# Exact Match
 		if material_name == block_name:
 			score += ScoreBounty.EXACT_MATCH
 			match_count += 1
-			debug_log(debug_level, f"		+{ScoreBounty.EXACT_MATCH}: Exact match '{material_name}'")
 			continue
 
 		# Partial Match
 		elif block_name in material_name:
 			score += ScoreBounty.PARTIAL_MATCH
 			match_count += 1
-			debug_log(
-				debug_level, f"		+{ScoreBounty.PARTIAL_MATCH}: Partial match '{block_name}' in '{material_name}'"
-			)
 
 	# 5. Tie-breakers
 	score += len(block_name)  # Favor specific names over short ones
 	score += match_count * ScoreBounty.MATCH_COUNT_MULTIPLIER  # Favor candidates matching more materials
-
-	debug_log(debug_level, f"		+{len(block_name)}: Length of block name '{block_name}'")
-	debug_log(
-		debug_level,
-		f"		+{match_count * ScoreBounty.MATCH_COUNT_MULTIPLIER}: Match count bonus for {match_count} matches",
-	)
-	debug_log(debug_level, f"	TOTAL SCORE: '{score}' for block {block_name}")
 
 	return score
 
@@ -242,14 +207,10 @@ def resolve_candidates(
 			match_data = candidate_cache[cache_key]
 			if match_data is None:
 				continue
-			debug_log(debug_level, "    Cache Hit: Reusing structural/scoring result")
 		else:
-			debug_log(-42, "    Material Fingerprint:")
-			print_debug_json(material_fingerprint, -42)
 			winner_name, winner_props = _check_fingerprint_match(material_fingerprint, session, debug_level)
 
 			if not winner_name:
-				debug_log(debug_level, "    Fingerprint: No match. Running fallback scoring...")
 				winner_name, winner_props = _get_best_scored_candidate(placement, material_names, session, debug_level)
 
 			if not winner_name:

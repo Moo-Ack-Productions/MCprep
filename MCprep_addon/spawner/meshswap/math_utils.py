@@ -6,7 +6,6 @@ from bpy.types import MeshPolygon, MeshUVLoopLayer, MeshVertices, Object
 from mathutils import Matrix, Vector
 
 from . import meshswap_config as cfg
-from .debug import debug_log
 from .models import GridSpaceMapper, PreProcessedMaterial
 
 # =============================================================================
@@ -270,8 +269,6 @@ def build_orthonormal_basis(
 	if abs(y_axis.dot(z_axis)) > 0.99:
 		# A dot product above 0.99 means the vectors (Forward and Up) are closely
 		# parallel, which is too unstable for reliable basis construction.
-		debug_log(debug_level, f"Parallel vectors for {forward_vector} and {up_vector}. Re-aligning to Grid Space")
-
 		alternate_up = fallback_rot @ VEC_UP_Z
 
 		# When the alternate up vector is also too close to the current up axis,

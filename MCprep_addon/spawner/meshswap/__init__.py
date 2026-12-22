@@ -3,7 +3,6 @@ import importlib
 modules = [
 	"meshswap_config",
 	"models",
-	"debug",
 	"blender_utils",
 	"math_utils",
 	"handlers",

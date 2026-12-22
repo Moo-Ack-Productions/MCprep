@@ -647,28 +647,17 @@ class MCPREP_OT_meshswap(bpy.types.Operator):
 			cfg.BLOCK_SPATIAL_OVERRIDES.get(face.material.mat_block_id, cfg.DEFAULT_SPATIAL_VALUES)[1] * mapper.scale
 			for face in processed_faces)
 
-		print_debug_json(mapper, debug=-10, matrix_as_srt=True)
-		debug_log(-10, f"Merge Threshold: {threshold}")
-
-		print_debug_json(processed_faces, debug=-20)
-
 		placements = merge_coordinates(processed_faces, obj, mapper, threshold)
 		placements = handle_special_blocks(placements)
-
-		print_debug_json(placements, debug=-30)
 
 		# -- Candidate Decision/Resolution --
 		resolved_placements, faces_to_delete = resolve_candidates(session, placements)
 		if not resolved_placements:
 			return 0, False
 
-		print_debug_json(resolved_placements, debug=-40)
-
 		# -- Filter Blocks --
 		filter_double_blocks(resolved_placements, faces_to_delete)
 		apply_custom_culling(resolved_placements, faces_to_delete, session, block_asset_cache)
-
-		print_debug_json(resolved_placements, debug=-45)
 
 		# -- PROCESS PLACEMENTS --
 		for block_name, block_placements in resolved_placements.items():
@@ -686,8 +675,6 @@ class MCPREP_OT_meshswap(bpy.types.Operator):
 			if asset_props.direction_capable is None:
 				obj_to_analyze = get_first_mesh(asset_props)
 				analyze_asset_capabilities(obj_to_analyze, asset_props)
-
-			print_debug_json(asset_props, debug=-50)
 
 			is_rail = "rail" in block_name.lower().split("_")
 
