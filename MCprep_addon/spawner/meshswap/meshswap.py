@@ -82,64 +82,51 @@ def get_meshswap_cache(context: Context, clear: bool=False) -> Dict[str, List[st
 
 def getMeshswapList(context: Context) -> List[Tuple[str, str, str]]:
 	"""Only used for UI drawing of enum menus, full list."""
-
-	# may redraw too many times, perhaps have flag
 	if not context.scene.mcprep_props.meshswap_list:
 		updateMeshswapList(context)
 	return [
-		(itm.block, itm.name.title(), f"Place {itm.name}")
-		for itm in context.scene.mcprep_props.meshswap_list]
+		(item.block, item.name.title(), f"Place {item.name}")
+		for item in context.scene.mcprep_props.meshswap_list
+	]
 
 
 def update_meshswap_path(self, context: Context) -> None:
-	"""for UI list path callback"""
+	"""For UI list path callback"""
 	env.log("Updating meshswap path", vv_only=True)
+	abspath = bpy.path.abspath(context.scene.meshswap_path)
 	if not context.scene.meshswap_path.lower().endswith('.blend'):
 		print("Meshswap file is not a .blend, and should be")
-	if not os.path.isfile(bpy.path.abspath(context.scene.meshswap_path)):
+	if not os.path.isfile(abspath):
 		print("Meshswap blend file does not exist")
 	updateMeshswapList(context)
 
 
 def updateMeshswapList(context: Context) -> None:
-	"""Update the meshswap list"""
+	"""Updates the UI list of available meshswap assets."""
+	ui_list = context.scene.mcprep_props.meshswap_list
+	ui_list.clear()
+
 	meshswap_file = bpy.path.abspath(context.scene.meshswap_path)
 	if not os.path.isfile(meshswap_file):
 		print("Invalid meshswap blend file path")
-		context.scene.mcprep_props.meshswap_list.clear()
 		return
 
-	temp_meshswap_list = []  # just to skip duplicates
-	meshswap_list = []
-
 	cache = get_meshswap_cache(context)
-	method = "collection"
+	seen_names = set()
+	formatted_items = []
 
-	for name in cache.get("groups"):
-		if not name:
-			continue
-		if util.nameGeneralize(name).lower() in temp_meshswap_list:
-			continue
-		description = f"Place {name} block"
-		meshswap_list.append((method, name, name.title(), description))
-		temp_meshswap_list.append(util.nameGeneralize(name).lower())
+	for item_type, items in (("collection", cache.collections), ("object", cache.objects)):
+		for name in filter(None, items):
+			gen_name = name.lower().strip()
+			if gen_name not in seen_names:
+				seen_names.add(gen_name)
+				formatted_items.append((item_type, name, name.title(), f"Place {name} {item_type}"))
 
-	# sort the list alphabetically by name
-	if meshswap_list:
-		_, sorted_blocks = zip(*sorted(zip(
-			[block[1].lower() for block in meshswap_list],
-			meshswap_list)))
-	else:
-		sorted_blocks = []
+	# Sort alphabetically by the NAME
+	for item_type, name, title, desc in sorted(formatted_items, key=lambda item: item[1].lower()):
+		new_item = ui_list.add()
+		new_item.method, new_item.block, new_item.name, new_item.description = item_type, name, title, desc
 
-	# now re-populate the UI list
-	context.scene.mcprep_props.meshswap_list.clear()
-	for itm in sorted_blocks:
-		item = context.scene.mcprep_props.meshswap_list.add()
-		item.method = itm[0]
-		item.block = itm[1]
-		item.name = itm[2]
-		item.description = itm[3]
 
 
 @dataclass
