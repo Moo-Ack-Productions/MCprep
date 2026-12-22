@@ -176,48 +176,93 @@ class MCPREP_OT_meshswap_spawner(bpy.types.Operator):
 	bl_label = "Meshswap Spawner"
 	bl_options = {'REGISTER', 'UNDO'}
 
-	# properties, will appear in redo-last menu
 	def swap_enum(self, context):
 		return getMeshswapList(context)
 
 	block: bpy.props.EnumProperty(items=swap_enum, name="Meshswap block")
-	method: bpy.props.EnumProperty(
-		name="Import method",
-		items=[
-			# Making collection first to be effective default.
-			("collection", "Collection/group asset", "Collection/group asset"),
-			("object", "Object asset", "Object asset"),
-		],
-		options={'HIDDEN'})
-	location: bpy.props.FloatVectorProperty(
+
+	link_assets: bpy.props.BoolProperty(
+		name="Link assets",
+		default=False,
+		description="Link collections/objects instead of appending"
+	)
+
+	location: bpy.props.FloatVectorProperty(default=(0, 0, 0), name="Location")
+
+	rotation: bpy.props.FloatVectorProperty(
+		name="Rotation",
 		default=(0, 0, 0),
-		name="Location")
+		subtype='EULER',
+		description="Spawn rotation"
+	)
+
 	prep_materials: bpy.props.BoolProperty(
 		name="Prep materials",
-		default=True,
-		description="Run prep materials on objects after appending")
+		default=False,
+		description="Run prep materials on objects after appending"
+	)
+
 	snapping: bpy.props.EnumProperty(
 		name="Snapping",
 		items=[
+			("offset", "Snap offset", "Align the asset's bottom-center flush with the target location"),
+			("center", "Snap center", "Align the asset's bounding-box center to the target location"),
 			("none", "No snap", "Keep exact location"),
-			("center", "Snap center", "Snap to block center"),
-			("offset", "Snap offset", "Snap to block center with 0.5 offset")],
-		description="Automatically snap to whole block locations")
+			("placement_offset_only", "Include placement offset only", "Keep exact location with asset's placement offset applied")
+		],
+		default="offset",
+		description="How to align the spawned asset relative to the target location",
+	)
+
 	make_real: bpy.props.BoolProperty(
 		name="Make real",
 		default=False,  # TODO: make True once able to retain animations like fire
-		description="Automatically make groups real after placement")
-
-	# toLink: bpy.props.BoolProperty(
-	# 	name = "Library Link mob",
-	# 	description = "Library link instead of append the group",
-	# 	default = False
-	# 	)
-	# option to force load from library instead of reuse local group?
+		description="Automatically make asset a independent real object/s",
+	)
 
 	@classmethod
-	def poll(self, context):
+	def poll(cls, context):
 		return context.mode == 'OBJECT'
+
+	def invoke(self, context, event):
+		return context.window_manager.invoke_props_dialog(
+			self, width=400 * util.ui_scale()
+		)
+
+	def draw(self, context):
+		layout = self.layout
+
+		# --- Section: Asset Selection ---
+		asset_box = layout.box()
+		asset_box.label(text="Asset Selection", icon='MESH_CUBE')
+		asset_box.prop(self, "block", text="")
+
+		layout.separator()
+
+		# --- Section: Instancing & Materials ---
+		inst_box = layout.box()
+		inst_box.label(text="Instancing & Materials", icon='PROPERTIES')
+
+		row = inst_box.row()
+		row.prop(self, "link_assets", text="Link Assets", icon='LINKED')
+		row.prop(self, "prep_materials", text="Prep Materials", icon='MATERIAL')
+
+		row_real = inst_box.row()
+		row_real.active = not self.link_assets
+		row_real.prop(self, "make_real", text="Make Real", icon='MESH_DATA')
+
+		layout.separator()
+
+		# --- Section: Transform & Snapping ---
+		trans_box = layout.box()
+		trans_box.label(text="Transform & Snapping", icon='TRANSFORM_ORIGINS')
+
+		row = trans_box.row()
+		row.prop(self, "snapping", text="Snapping", icon='SNAP_GRID')
+
+		col = trans_box.column(align=True)
+		col.prop(self, "location", text="Location")
+		col.prop(self, "rotation", text="Rotation")
 
 	track_function = "meshswapSpawner"
 	track_param = None
@@ -402,121 +447,207 @@ class MCPREP_OT_reload_meshswap(bpy.types.Operator):
 
 	@tracking.report_error
 	def execute(self, context):
+		t0 = time.perf_counter()
 		if not context.scene.meshswap_path.lower().endswith('.blend'):
 			self.report({'WARNING'}, "Meshswap file must be a .blend, try resetting")
 		elif not os.path.isfile(bpy.path.abspath(context.scene.meshswap_path)):
 			self.report({'WARNING'}, "Meshswap blend file does not exist")
 
 		# still reload even with above issues, cache/UI should be cleared
-		get_meshswap_cache(context, clear=True)
+		index_external_assets(context, clear=True)
 		updateMeshswapList(context)
+
+		print(f"MeshSwap cache reloaded in {time.perf_counter() - t0:.2f} seconds")
+
 		return {'FINISHED'}
 
 
 class MCPREP_OT_meshswap(bpy.types.Operator):
-	"""Swap minecraft objects from world imports for custom 3D models in the according meshSwap blend file"""
+	"""Swap minecraft objects from world imports for custom 3D models."""
 	bl_idname = "mcprep.meshswap"
 	bl_label = "Mesh Swap"
 	bl_options = {'REGISTER', 'UNDO'}
 
-	# used for only occasionally refreshing the 3D scene while mesh swapping
-	counterObject = 0  # used in count
-	countMax = 5  # count compared to this, frequency of refresh (number of objs)
-	runcount = 0  # current counter status of swapped meshes
-
-	# properties for draw
+	# Properties
 	meshswap_join: bpy.props.BoolProperty(
 		name="Join same blocks",
-		default=True,
-		description=(
-			"Join together swapped blocks of the same type "
-			"(unless swapped with a group)"))
+		default=False,
+		description="Join together swapped blocks of the same type into a single mesh"
+	)
+
 	use_dupliverts: bpy.props.BoolProperty(
 		name="Use dupliverts (faster)",
-		default=True,
-		description="Use dupliverts to add meshes")
-	link_groups: bpy.props.BoolProperty(
-		name="Link groups",
 		default=False,
-		description="Link groups instead of appending")
+		description="Use dupliverts to add meshes for performance and stability for large amounts of blocks"
+	)
+
+	dupli_type: bpy.props.EnumProperty(
+	name="Dupli Type",
+	description="Method of instancing",
+	items=[
+		('VERTS', "Vertices", "Fastest, no orientation support"),
+		('FACES', "Faces", "Supports orientation")
+	],
+	default='FACES'
+)
+
+	link_assets: bpy.props.BoolProperty(
+		name="Link assets",
+		default=False,
+		description="Link collections/objects instead of appending"
+	)
+
 	prep_materials: bpy.props.BoolProperty(
 		name="Prep materials",
 		default=False,
-		description=(
-			"Automatically apply prep materials (with default settings) "
-			"to blocks added in"))
+		description="Automatically apply prep materials to blocks added"
+	)
+
+	make_real: bpy.props.BoolProperty(
+		name="Make Real",
+		default=False,
+		description="Automatically make asset a independent real object/s | WARNING: Highly inefficient for bulk swapping!",
+	)
+
+	separate_swapped_faces: bpy.props.BoolProperty(
+		name="Separate Swapped Faces",
+		default=False,
+		description="Splits swapped faces into a new separate object instead of deleting them"
+	)
+
+	exporter_used: Optional[str] = None
 
 	@classmethod
 	def poll(cls, context):
-		return world_tools.get_exporter(context) != world_tools.WorldExporter.Unknown and context.mode == 'OBJECT'
+		return context.mode == 'OBJECT'
 
 	def invoke(self, context, event):
 		return context.window_manager.invoke_props_dialog(
-			self, width=400 * util.ui_scale())
+			self, width=400 * util.ui_scale()
+		)
 
 	def draw(self, context):
 		layout = self.layout
 
-		# please save the file first. Not implemented
-		if False:
-			layout.label(
-				text="You must save your blend file before meshswapping",
-				icon="ERROR")
-			return
+		# --- Section: MeshSwap Settings ---
+		main_box = layout.box()
+		main_box.label(text="MeshSwap Settings", icon='PROPERTIES')
 
-		layout.label(text="GENERAL SETTINGS")
-		row = layout.row()
-		# row.prop(self,"use_dupliverts") # coming soon
-		row.prop(self, "meshswap_join")
-		row = layout.row()
-		row.prop(self, "link_groups")
-		row.prop(self, "prep_materials")
-		row = layout.row()
+		# 1. Performance Row
+		# Properties related to optimization
+		row = main_box.row()
 
-		# multi settings, to come
-		# layout.split()
-		# layout.label(text="HOW TO ADD LIGHTS")
-		# row = layout.row()
-		# row.prop(self,"meshswap_lamps", expand=True)
-		# row = layout.row()
-		# row.prop(self,"filmic_values")
+		rowJoin = row.row()
+		rowJoin.active = not self.use_dupliverts
+		rowJoin.prop(self, "meshswap_join", text="Join Mesh", icon='AUTOMERGE_ON')
 
-		if True:
-			layout.split()
-			col = layout.column()
-			col.scale_y = 0.7
+		rowDupli = row.row()
+		rowDupli.prop(self, "use_dupliverts", text="Use Dupliverts", icon='DUPLICATE')
+
+		# Row 2: Sub-options (Grayed out if Dupliverts is off)
+		dupli_col = main_box.column(align=True)
+		dupli_col.active = self.use_dupliverts
+		split = dupli_col.split(factor=0.4)
+		split.label(text="Instancing Method:")
+		split.prop(self, "dupli_type", text="")
+
+		main_box.separator()
+
+		# 3. Asset & Material Row
+		row = main_box.row()
+
+		rowlink = row.row()
+		rowlink.active = not self.meshswap_join
+		rowlink.prop(self, "link_assets", text="Link Assets", icon='LINKED')
+
+		row.prop(self, "prep_materials", text="Prep Materials", icon='MATERIAL')
+
+		# 4. Make Real Row
+		row_real = main_box.row()
+		row_real.active = not (self.meshswap_join or self.use_dupliverts or self.link_assets)
+		row_real.prop(self, "make_real", text="Make Real", icon='MESH_DATA')
+
+		# 5. Cleanup Row
+		row_cleanup = main_box.row()
+		row_cleanup.prop(self, "separate_swapped_faces", text="Separate Swapped Faces", icon='MESH_CUBE')
+
+		layout.separator()
+
+		# --- Section: Warnings ---
+		total_faces = sum(
+			len(obj.data.polygons)
+			for obj in context.selected_objects
+			if obj.type == "MESH")
+
+		non_atlas_count = sum(
+			1 for obj in context.selected_objects
+			if obj.type == "MESH" and not is_obj_atlas_export(obj))
+
+		# --- Atlas Compatibility Warning ---
+		if non_atlas_count > 0:
+			warn_box = layout.box()
+			warn_box.alert = True
+
+			col = warn_box.column(align=True)
 			col.label(
-				text="WARNING: May take a long time to process!!", icon="ERROR")
-			col.label(
-				text="If you selected a large number of blocks to meshswap,",
-				icon="BLANK1")
-			col.label(
-				text="consider using a smaller area closer to the camera",
-				icon="BLANK1")
+				text=f"Atlas Export Warning | {non_atlas_count} non-atlas object{'s'[: non_atlas_count ^ 1]} selected.",
+				icon="ERROR",
+			)
+
+			# Message Box
+			msg_sub = col.column(align=True)
+			msg_sub.scale_y = 0.95
+			msg_sub.label(text="Certain blocks may not be placed correctly.", icon='BLANK1')
+
+			# Help link
+			row = col.row()
+			row.alert = False
+			row.operator("mcprep.open_help", text="Help: Common Errors", icon="QUESTION"
+			).url = "https://github.com/TheDuckCow/MCprep/blob/master/docs/common_errors.md#common-error-messages-and-what-they-mean"
+
+		FACE_THRESHOLD = 50000
+
+		if total_faces > FACE_THRESHOLD:
+			warn_box = layout.box()
+			warn_box.alert = True
+
+			col = warn_box.column(align=True)
+			col.label(text=f"Performance Warning ({total_faces:,} faces)", icon='ERROR')
+
+			# Message Box
+			msg_sub = col.column(align=True)
+			msg_sub.scale_y = 0.8
+			msg_sub.label(text="Large selections may impact viewport performance.", icon="BLANK1")
+
+			col.separator()
+			col.label(text="Optimization Tips:", icon='INFO')
+
+			# Tips Box
+			tip_sub = col.column(align=True)
+			tip_sub.scale_y = 0.8
+			tip_sub.label(text="- Swap a smaller area closer to the camera.", icon="BLANK1")
+
+			# Only suggest Dupliverts if they aren't using them!
+			if not self.use_dupliverts:
+				tip_sub.separator()
+				tip_sub.label(text="- Enable 'Dupliverts' to optimize heavy loads", icon='BLANK1')
 
 	track_function = "meshswap"
 	track_exporter = None
 	@tracking.report_error
 	def execute(self, context):
-		tprep = time.time()
+		t0 = time.perf_counter()
 
-		# NOTE: This is temporary
-		addon_prefs = util.get_user_preferences(context)
-		self.track_exporter = addon_prefs.MCprep_exporter_type
-
-		direc = context.scene.meshswap_path
+		direc = bpy.path.abspath(context.scene.meshswap_path)
 		if not direc.lower().endswith('.blend'):
-			self.report({'WARNING'}, "Meshswap file must be a .blend!")
+			self.report({'WARNING'}, "Meshswap file must be a .blend file!")
 			bpy.ops.mcprep.prompt_reset_spawners('INVOKE_DEFAULT')
 			return {'CANCELLED'}
 
 		if not os.path.isfile(direc):
-			direc = bpy.path.abspath(direc)
-			if not os.path.isfile(direc):
-				# better, actual "error" popup.
-				self.report({'WARNING'}, "Meshswap blend file not found!")
-				bpy.ops.mcprep.prompt_reset_spawners('INVOKE_DEFAULT')
-				return {'CANCELLED'}
+			self.report({'WARNING'}, "Meshswap blend file not found!")
+			bpy.ops.mcprep.prompt_reset_spawners('INVOKE_DEFAULT')
+			return {'CANCELLED'}
 
 		# Assign vars used across operator
 		self.runcount = 0  # counter; if zero by end, raise error nothing matched
@@ -698,14 +829,16 @@ class MCPREP_OT_meshswap(bpy.types.Operator):
 			))
 
 		if self.runcount == 0:
-			self.report({'ERROR'}, (
-				"Nothing swapped, likely no materials of "
-				"selected objects match the meshswap file objects/groups"))
-			return {'CANCELLED'}
-		elif self.runcount == 1:
-			self.report({'INFO'}, "Swapped 1 object")
-			return {'FINISHED'}
-		self.report({'INFO'}, f"Swapped {self.runcount} objects")
+			self.report({'WARNING'}, "Nothing swapped")
+			if not exclude_col.objects:
+				bpy.data.collections.remove(exclude_col)
+		else:
+			self.report({'INFO'}, f"Total Blocks Swapped: {total_swapped_instances}")
+
+		session.clear()
+		block_asset_cache.clear()
+
+		print(f"MeshSwap completed in {time.perf_counter() - t0:.2f} seconds")
 		return {'FINISHED'}
 
 	def prep_obj_list(self, context: Context) -> List[bpy.types.Object]:
