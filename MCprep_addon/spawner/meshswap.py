@@ -1367,37 +1367,6 @@ class MCPREP_OT_meshswap(bpy.types.Operator):
 		util.set_active_object(bpy.context, active)
 
 
-class MCPREP_OT_fix_mineways_scale(bpy.types.Operator):
-	"""Quick upscaling of Mineways import by 10 for meshswapping"""
-	bl_idname = "object.fixmeshswapsize"
-	bl_label = "Mineways quick upscale"
-	bl_options = {'REGISTER', 'UNDO'}
-
-	@tracking.report_error
-	def execute(self, context):
-		env.log("Attempting to fix Mineways scaling for meshswap")
-
-		# get cursor loc first? shouldn't matter which mode/location though
-		tmp_loc = util.get_cursor_location(context)
-		if hasattr(context.space_data, "pivot_point"):
-			tmp = context.space_data.pivot_point
-			bpy.context.space_data.pivot_point = 'CURSOR'
-		else:
-			tmp = context.scene.tool_settings.transform_pivot_point
-			context.scene.tool_settings.transform_pivot_point = 'CURSOR'
-		util.set_cursor_location((0, 0, 0), context)
-
-		bpy.ops.transform.resize(value=(10, 10, 10))
-		bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-
-		if hasattr(context.space_data, "pivot_point"):
-			bpy.context.space_data.pivot_point = tmp
-		else:
-			context.scene.tool_settings.transform_pivot_point = tmp
-		util.set_cursor_location(tmp_loc, context)
-		return {'FINISHED'}
-
-
 # -----------------------------------------------------------------------------
 # Register functions
 # -----------------------------------------------------------------------------
