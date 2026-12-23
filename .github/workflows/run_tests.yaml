@@ -35,7 +35,7 @@ jobs:
       matrix:
         blender-version: ${{ github.event.inputs.blender_versions && fromJSON(github.event.inputs.blender_versions) || fromJSON('["4.1.1"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           echo "Running with blender: $BVERSION"
           echo "event name is:" ${{ github.event_name }} 
@@ -43,9 +43,11 @@ jobs:
         env:
           BVERSION: ${{ matrix.blender-version }}
       - name: Set up Python v3.9
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: 3.9
+          # See available
+          # https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json
+          python-version: 3.9.25
       - name: Pip installs
         run: |
           python -m pip install --upgrade pip
@@ -70,7 +72,7 @@ jobs:
         if: always()
         run: |
           # TODO: use git describe --tags or equivalent to automatically get latest stable.
-          wget -nv "https://github.com/Moo-Ack-Productions/MCprep/releases/download/3.6.1.2/MCprep_addon_3.6.1.2.zip"
+          wget -nv "https://github.com/Moo-Ack-Productions/MCprep/releases/download/3.6.3/MCprep_addon_3.6.3.zip"
           git lfs pull
           mkdir MCprep_stable_release
           unzip -qq ./MCprep_addon_*.zip -d MCprep_stable_release
