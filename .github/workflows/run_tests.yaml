@@ -42,12 +42,12 @@ jobs:
           echo "event type is:" ${{ github.event.action }} 
         env:
           BVERSION: ${{ matrix.blender-version }}
-      - name: Set up Python v3.9
+      - name: Set up Python v3.11
         uses: actions/setup-python@v7
         with:
           # See available
           # https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json
-          python-version: 3.9.25
+          python-version: 3.11
       - name: Pip installs
         run: |
           python -m pip install --upgrade pip
