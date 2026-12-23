@@ -546,7 +546,7 @@ def add_model(
 						"rescale": False
 						}
 
-			origin = rotation['origin'],
+			origin = rotation['origin']
 			axis = rotation['axis']
 			angle = rotation['angle']
 			rescale = rotation.get('rescale', False)
