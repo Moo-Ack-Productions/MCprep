@@ -9,12 +9,12 @@ on:
         default: '["4.5.9"]'
         type: choice
         options:
-        - '["5.3.1", "4.5.9", "3.6.9", "2.93.9", "2.28.3"]'
+        - '["5.3.1", "4.5.9", "3.6.9", "2.93.9", "2.83.20"]'
         - '["5.3.1"]'
         - '["4.5.9"]'
         - '["3.6.9"]'
         - '["2.93.9"]'
-        - '["2.28.3"]'
+        - '["2.83.20"]'
   pull_request:
     types: [opened, reopened, synchronize]  # drop synchronize not run per commit
     branches:
@@ -83,12 +83,16 @@ jobs:
           mv -f ./MCprep_stable_release/MCprep_addon/MCprep_resources/** ./MCprep_addon/MCprep_resources
           mv -f _tmp.json ./MCprep_addon/MCprep_resources/mcprep_data_update.json 
           echo "Prepare for install by creating addons folder"
-          mkdir -p /home/runner/.config/blender/4.1/scripts/addons
-          echo $(ls /home/runner/.config/blender/4.1/scripts/addons)
-          echo $(ls /home/runner/.config/blender/4.1/scripts/addons/MCprep_addon)
-          echo $(ls /home/runner/.config/blender/4.1/scripts/addons/MCprep_addon/MCprep_resources)
+          
+          for version in 5.3 4.5 3.6 2.93 2.83; do
+              mkdir -p "/home/runner/.config/blender/$version/scripts/addons"
+              echo "Blender $version addons:"
+              ls "/home/runner/.config/blender/$version/scripts/addons"
+          done
       - name: Run tests
         run: |
           python run_tests.py
       - name: Output results
-        run: cat test_results.csv
+        run: |
+          echo "## Test results" >> $GITHUB_STEP_SUMMARY
+          cat test_results.csv >> $GITHUB_STEP_SUMMARY
