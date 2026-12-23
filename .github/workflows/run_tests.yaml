@@ -24,16 +24,16 @@ on:
       - 'MCprep_addon/**'
 
 
-#run-name: Test on ${{ inputs.blender_versions || true && "4.1.1" }}
-run-name: Test on ${{ inputs.blender_versions }}
+run-name: Test on ${{ inputs.blender_versions || '5.3.1' }}
 
 jobs:
   test:
     name: Test Blender
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        blender-version: ${{ github.event.inputs.blender_versions && fromJSON(github.event.inputs.blender_versions) || fromJSON('["4.1.1"]') }}
+        blender-version: ${{ github.event.inputs.blender_versions && fromJSON(github.event.inputs.blender_versions) || fromJSON('["5.3.1"]') }}
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -54,7 +54,7 @@ jobs:
           python -m pip install --upgrade blender-downloader
           python -m pip install --upgrade -r requirements.txt
       - name: Cache Blender ${{ matrix.blender-version }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         id: cache-blender
         with:
           path: |
@@ -92,6 +92,13 @@ jobs:
         run: |
           python run_tests.py
       - name: Output results
+        if: always()
+        env:
+          BVERSION: ${{ matrix.blender-version }}
         run: |
-          echo "## Test results" >> $GITHUB_STEP_SUMMARY
-          cat test_results.csv >> $GITHUB_STEP_SUMMARY
+          echo "## Test results $BVERSION" >> $GITHUB_STEP_SUMMARY
+          if [ -f test_results.csv ]; then
+            cat test_results.csv >> $GITHUB_STEP_SUMMARY
+          else
+            echo "No test results available." >> $GITHUB_STEP_SUMMARY
+          fi
