@@ -128,7 +128,26 @@
 	"sunflower",
 	"water_still",
 	"water",
-	"conduit"
+	"conduit",
+	
+	"coral_fan",
+	"coral_wall_fan",
+	"cross_emissive",
+	"cross",
+	"crop",
+	"fence_side",
+	"fence_post",
+	"fence_inventory",
+	"leaves",
+	"outer_stairs",
+	"stairs",
+	"pressure_plate_up",
+	"pressure_plate_down",
+	"tinted_cross",
+	"wall_inventory",
+	"rail_curved",
+	"rail_flat"
+
 ],
 "make_real": [
 	"chest",
