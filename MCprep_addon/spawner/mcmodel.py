@@ -831,14 +831,29 @@ def update_model_list(context: Context):
 		# - block is a base for every block in the game. Same for the slab bases.
 		# - Air, barrier, structure void, skull have no geometry.
 		is_contains = re.search(
-			r"template_|orientable|cube_|\
-			_shulker_box|_sign|\
-			light_0|light_1|\
-			pitcher_crop_top_stage_|custom_fence_|\
-			stem_growth|^stem_fruit$|\
-			^block$|^air$|^barrier$|^structure_void$|^thin_block$|\
-			^slab$|^slab_top$|^skull$",
-			name
+			# ^ matches start, $ matches end, neither means any substr
+			r"""template_
+			|orientable
+			|cube_
+			|^cube$
+			|shulker_box
+			|light_0
+			|light_1
+			|pitcher_crop_top_stage_
+			|custom_fence_
+			|stem_growth
+			|^stem_fruit$
+			|^block$
+			|^air$
+			|^barrier$
+			|^structure_void$
+			|^thin_block$
+			|^slab$
+			|^slab_top$
+			|^skull$
+			""",
+			name,
+			re.VERBOSE
 		)
 		if is_contains:
 			continue
