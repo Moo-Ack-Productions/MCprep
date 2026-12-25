@@ -902,7 +902,9 @@ def update_model_list(context: Context):
 		scn_props.model_list_index = len(scn_props.model_list) - 1
 
 	if env.very_verbose:
-		print(f"json blocks skipped via regex match: \n\t{'\n\t'.join(skipped_regex)}")
+		print(
+			"json blocks skipped via regex match: \n",
+			"\t" + "\n\t".join(skipped_regex))
 
 def draw_import_mcmodel(self, context: Context):
 	"""Import bar layout definition."""
