@@ -5,8 +5,8 @@ Will be slow, spawning each one, and listing which ones have errors.
 
 import bpy
 
-# Limit the number of models to spawn.
-MAX_CHECK = 100
+# Limit the number of models to spawn, or -1 or 0 for all
+MAX_CHECK = -1
 
 # For visualizing or creating a simple asset library. It will get crazy slow
 # if MAX_CHECK is large!
@@ -27,7 +27,9 @@ def check_models(context):
 	prior_obj = None
 
 	print("Total to process: ", count)
-	if count > MAX_CHECK:
+	if MAX_CHECK <= 0:
+		print("Will attempt to load all models")
+	elif count > MAX_CHECK:
 		print("Limited to ", MAX_CHECK)
 		count = MAX_CHECK
 
@@ -51,6 +53,10 @@ def check_models(context):
 				exceptions.append([model.name, "Not enough geo generated"])
 				print("#{} {} failed".format(
 					index, model.name))
+			elif new_obj.active_material is None:
+				exceptions.append([model.name, "No material applied, but still imported"])
+				print("#{} {} failed".format(
+					index, model.name))
 			else:
 				successful.append(model.name)
 		except Exception as err:
@@ -67,7 +73,7 @@ def check_models(context):
 		else:
 			bpy.ops.object.delete(use_global=True)
 
-		if MAX_CHECK <= index:
+		if MAX_CHECK > 0 and MAX_CHECK <= index:
 			break
 
 	print("Succeeded: {}, failed: {}".format(
