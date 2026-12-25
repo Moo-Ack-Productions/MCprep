@@ -1,0 +1,315 @@
+{
+	"lantern_hanging": {
+		"jMC2Obj": {
+			"lantern": [14, 1.3049]
+		},
+		"Mineways": {
+			"lantern": [14, 1.2201]
+		}
+	},
+	"soul_lantern_hanging": {
+		"jMC2Obj": {
+			"soul_lantern": [14, 1.3049]
+		},
+		"Mineways": {
+			"soul_lantern": [14, 1.2201]
+		}
+	},
+	"lantern": {
+		"default": {
+			"lantern": [13, 1.1733]
+		}
+	},
+	"soul_lantern": {
+		"default": {
+			"soul_lantern": [13, 1.1734]
+		}
+	},
+	"oak_hanging_sign_attached": {
+		"default": {
+			"stripped_oak_log": [6, 1.4761],
+			"chain": [4, 0.1662]
+		}
+	},
+	"oak_hanging_sign": {
+		"default": {
+			"stripped_oak_log": [6, 1.4761],
+			"chain": [4, 0.2785]
+		}
+	},
+	"oak_wall_hanging_sign": {
+		"default": {
+			"cauldron_side": [8, 0.195],
+			"stripped_oak_log": [20, 2.0936],
+			"chain": [4, 0.1857]
+		}
+	},
+	"lever": {
+		"default": {
+			"cobblestone": [
+				6,
+				0.7031
+			],
+			"lever": [
+				5,
+				0.3304
+			]
+		}
+	},
+	"bell_double_wall": {
+		"Mineways": {
+			"dark_oak_planks": [
+				4,
+				0.5
+			],
+			"bell_top": [
+				2,
+				0.3906
+			],
+			"bell_side": [
+				8,
+				0.9062
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			]
+		},
+		"jMC2Obj": {
+			"bell_side": [
+				8,
+				0.907
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			],
+			"bell_top": [
+				3,
+				0.5312
+			],
+			"dark_oak_planks": [
+				6,
+				0.5312
+			]
+		}
+	},
+	"bell_single_wall": {
+		"Mineways": {
+			"dark_oak_planks": [
+				5,
+				0.4219
+			],
+			"bell_top": [
+				2,
+				0.3906
+			],
+			"bell_side": [
+				8,
+				0.9062
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			]
+		},
+		"jMC2Obj": {
+			"bell_side": [
+				8,
+				0.907
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			],
+			"bell_top": [
+				3,
+				0.5312
+			],
+			"dark_oak_planks": [
+				6,
+				0.4377
+			]
+		}
+	},
+	"bell_ceiling": {
+		"Mineways": {
+			"dark_oak_planks": [
+				5,
+				0.1094
+			],
+			"bell_top": [
+				2,
+				0.3906
+			],
+			"bell_side": [
+				8,
+				0.9062
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			]
+		},
+		"jMC2Obj": {
+			"bell_side": [
+				8,
+				0.907
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			],
+			"bell_top": [
+				3,
+				0.5312
+			],
+			"dark_oak_planks": [
+				5,
+				0.1091
+			]
+		}
+	},
+	"bell_floor": {
+		"Mineways": {
+			"stone": [
+				12,
+				1.625
+			],
+			"dark_oak_planks": [
+				4,
+				0.375
+			],
+			"bell_top": [
+				2,
+				0.3906
+			],
+			"bell_side": [
+				8,
+				0.9062
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			]
+		},
+		"jMC2Obj": {
+			"bell_side": [
+				8,
+				0.907
+			],
+			"bell_bottom": [
+				1,
+				0.25
+			],
+			"bell_top": [
+				3,
+				0.5312
+			],
+			"dark_oak_planks": [
+				4,
+				0.375
+			],
+			"stone": [
+				12,
+				1.625
+			]
+		}
+	},
+	"piston_sticky_extended": {
+		"default": {
+			"piston_top_sticky": [
+				1,
+				1.0
+			],
+			"piston_top": [
+				1,
+				1.0
+			],
+			"piston_side": [
+				16,
+				4.98
+			],
+			"piston_bottom": [
+				1,
+				1.0
+			],
+			"piston_inner": [
+				1,
+				1.0
+			]
+		}
+	},
+	"piston_extended": {
+		"default": {
+			"piston_top": [
+				2,
+				2.0
+			],
+			"piston_side": [
+				16,
+				4.98
+			],
+			"piston_bottom": [
+				1,
+				1.0
+			],
+			"piston_inner": [
+				1,
+				1.0
+			]
+		}
+	},
+	"redstone_dust_angled_off": {
+		"jMC2Obj": {
+			"redstone_dust_line0": [
+				2,
+				1.0
+			],
+			"redstone_dust_dot": [
+				1,
+				0.25
+			]
+		}
+	},
+	"redstone_dust_four_way_off": {
+		"jMC2Obj": {
+			"redstone_dust_line0": [
+				4,
+				2.0
+			],
+			"redstone_dust_dot": [
+				1,
+				0.25
+			]
+		}
+	},
+	"redstone_dust_line0_off": {
+		"jMC2Obj": {
+			"redstone_dust_line0": [
+				1,
+				1.0
+			]
+		}
+	},
+	"redstone_dust_three_way_off": {
+		"jMC2Obj": {
+			"redstone_dust_line0": [
+				3,
+				1.5
+			],
+			"redstone_dust_dot": [
+				1,
+				0.25
+			]
+		}
+	},
+	"redstone_dust_dot_off": {
+		"jMC2Obj": {
+			"redstone_dust_dot": [
+				1,
+				0.25
+			]
+		}
+	}
+}

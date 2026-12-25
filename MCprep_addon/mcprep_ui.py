@@ -35,7 +35,7 @@ from .materials.skin import update_skin_path
 from .spawner import effects
 from .spawner import entities
 from .spawner import mcmodel
-from .spawner import meshswap
+from .spawner.meshswap import meshswap_operators
 from .spawner import mobs
 from .spawner import spawn_util
 from .conf import env
@@ -152,7 +152,7 @@ class MCPREP_MT_meshswap_place(bpy.types.Menu):
 
 	def draw(self, context):
 		layout = self.layout
-		meshswap_blocks = meshswap.getMeshswapList(context)
+		meshswap_blocks = meshswap_operators.getMeshswapList(context)
 		if not meshswap_blocks:
 			layout.label(text=env._("No meshswap blocks found!"))
 		for blockset in meshswap_blocks:
@@ -1375,7 +1375,7 @@ def meshswap_spawner(self, context: Context) -> None:
 		method = scn_props.meshswap_list[scn_props.meshswap_list_index].method
 		p = row.operator("mcprep.meshswap_spawner", text=f"Place: {name}")
 		p.block = block
-		p.method = method
+		# p.method = method
 		p.location = util.get_cursor_location(context)
 		# Ensure meshswap with rigs is made real, so the rigs can be used.
 		if env.json_data and block in env.json_data.get("make_real", []):
@@ -1587,11 +1587,6 @@ def model_spawner(self, context: Context) -> None:
 		ops = row.operator("mcprep.spawn_model", text=f"Place: {model.name}")
 		ops.location = util.get_cursor_location(context)
 		ops.filepath = model.filepath
-		exporter = world_tools.get_exporter(context)
-		if exporter is world_tools.WorldExporter.Mineways or exporter is world_tools.WorldExporter.ClassicMW:
-			ops.snapping = "offset"
-		elif exporter is world_tools.WorldExporter.Jmc2OBJ or exporter is world_tools.WorldExporter.ClassicJmc:
-			ops.snapping = "center"
 	else:
 		box = col.box()
 		b_row = box.row()
@@ -1610,11 +1605,6 @@ def model_spawner(self, context: Context) -> None:
 
 	ops = col.operator("mcprep.import_model_file")
 	ops.location = util.get_cursor_location(context)
-	exporter = world_tools.get_exporter(context)
-	if exporter is world_tools.WorldExporter.Mineways or exporter is world_tools.WorldExporter.ClassicMW:
-		ops.snapping = "center"
-	elif exporter is world_tools.WorldExporter.Jmc2OBJ or exporter is world_tools.WorldExporter.ClassicJmc:
-		ops.snapping = "offset"
 
 	split = layout.split()
 	col = split.column(align=True)
@@ -2148,7 +2138,7 @@ def register():
 		name="Meshswap file",
 		description="File for meshswap library",
 		subtype='FILE_PATH',
-		update=meshswap.update_meshswap_path,
+		update=meshswap_operators.update_meshswap_path,
 		default=addon_prefs.meshswap_path)
 	bpy.types.Scene.mcprep_effects_path = bpy.props.StringProperty(
 		name="Effects folder",
