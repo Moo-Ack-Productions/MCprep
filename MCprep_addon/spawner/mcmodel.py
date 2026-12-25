@@ -885,7 +885,6 @@ def update_model_list(context: Context):
 		)
 		if is_contains:
 			if env.very_verbose:
-				print(f"Skipped model list due to is_contains: {name}")
 				skipped_regex.append(name)
 			continue
 
