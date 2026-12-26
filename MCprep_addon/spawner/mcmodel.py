@@ -809,6 +809,12 @@ def update_model_list(context: Context):
 						if model not in active_models]
 	sorted_models = sorted(sorted_models)
 
+	# Filter the "unspawnable_for_now"
+	skip_blocks = env.json_data.get(
+		"unspawnable_for_now",
+		["bed", "chest", "banner", "campfire"])
+	skipped_regex = [] # for debug/audit printing later, if very verbose
+
 	scn_props.model_list.clear()
 	for model in sorted_models:
 		name = model.stem
@@ -830,25 +836,61 @@ def update_model_list(context: Context):
 		# - stem_growth and stem_fruit are used for pumpkin and melon stem models.
 		# - block is a base for every block in the game. Same for the slab bases.
 		# - Air, barrier, structure void, skull have no geometry.
+		# - door_bottom/top: templates, no material
+		# - No-material, templates: inner_stairs, piston_extended, flowerbed_, pointed_dripstone
+		# - _rot_3: fails to import like spruce_hanging_sign_rot_3
+		# - pressure_plate_: template, but must match start
+		# - sniffer_egg: match end, don't match e.g. `sniffer_egg_very_cracked`
+		# - starts with button, don't match e.g. cherry_button
+		# - carpet exact match skip as template mesh
+		# - coral, exact matches as template mesh
 		is_contains = re.search(
-			r"template_|orientable|cube_|\
-			_shulker_box|_sign|\
-			light_0|light_1|\
-			pitcher_crop_top_stage_|custom_fence_|\
-			stem_growth|^stem_fruit$|\
-			^block$|^air$|^barrier$|^structure_void$|^thin_block$|\
-			^slab$|^slab_top$|^skull$",
-			name
+			# ^ matches start, $ matches end, neither means any substr
+			r"""template_
+			|orientable
+			|cube_
+			|^cube$
+			|shulker_box
+			|light_0
+			|light_1
+			|pitcher_crop_top_stage_
+			|custom_fence_
+			|stem_growth
+			|^stem_fruit$
+			|^block$
+			|^air$
+			|^barrier$
+			|^structure_void$
+			|^thin_block$
+			|^slab$
+			|^slab_top$
+			|^skull$
+			|^flowerbed_
+			|^door_bottom_
+			|^door_top_
+			|^inner_stairs
+			|^piston_extended
+			|pointed_dripstone$
+			|_rot_3$
+			|^pressure_plate_
+			|sniffer_egg$
+			|^button
+			|^carpet$
+			|^coral_fan
+			|^coral_fan$
+			|^coral_wall_fan$
+			""",
+			name,
+			re.VERBOSE
 		)
 		if is_contains:
+			if env.very_verbose:
+				skipped_regex.append(name)
 			continue
 
-		# Filter the "unspawnable_for_now"
-		# Either entity block or block that doesn't good for json
-		blocks = env.json_data.get(
-			"unspawnable_for_now",
-			["bed", "chest", "banner", "campfire"])
-		if name in blocks:
+		if name in skip_blocks:
+			if env.very_verbose:
+				print(f"Skipped due to in skip_blocks: {name}")
 			continue
 
 		item = scn_props.model_list.add()
@@ -858,6 +900,11 @@ def update_model_list(context: Context):
 
 	if scn_props.model_list_index >= len(scn_props.model_list):
 		scn_props.model_list_index = len(scn_props.model_list) - 1
+
+	if env.very_verbose:
+		print(
+			"json blocks skipped via regex match: \n",
+			"\t" + "\n\t".join(skipped_regex))
 
 def draw_import_mcmodel(self, context: Context):
 	"""Import bar layout definition."""
