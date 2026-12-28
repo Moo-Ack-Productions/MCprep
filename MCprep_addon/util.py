@@ -849,24 +849,72 @@ def scene_update(context: Optional[Context] = None) -> None:
 		context.view_layer.update()
 
 
-def move_assets_to_excluded_layer(context: Context, collections: List[Collection]) -> None:
-	"""Utility to move source collections to excluded layer to not be rendered"""
-	initial_view_coll: LayerCollection = context.view_layer.active_layer_collection
+def find_layer_coll_owner(
+		root: LayerCollection, coll: Collection) -> Optional[LayerCollection]:
+	"""Return the LayerCollection parent of `coll` in the view layer tree, or None"""
+	for child in root.children:
+		if child.collection == coll:
+			return root
+		owner = find_layer_coll_owner(child, coll)
+		if owner:
+			return owner
+	return None
 
-	# Then, setup the exclude view layer
+
+def layer_coll_is_under(root: LayerCollection, coll: Collection) -> bool:
+	"""True if `coll` is anywhere within the LayerCollection `root` subtree"""
+	for child in root.children:
+		if child.collection == coll:
+			return True
+		if layer_coll_is_under(child, coll):
+			return True
+	return False
+
+
+def _ancestor_collection_moved(
+		root: LayerCollection, coll: Collection, moved_names: set,
+		under_moved: bool = False) -> bool:
+	"""True if any ancestor collection of `coll` is in the moved names set.
+
+	`under_moved` tracks whether the current traversal is already inside a
+	moved collection's subtree (that's what makes an ancestor "moved").
+	"""
+	for child in root.children:
+		if child.collection == coll:
+			return under_moved  # found coll; ancestors = current path only
+		if child.collection.name in moved_names:
+			if _ancestor_collection_moved(
+					child, coll, moved_names, True):
+				return True
+	return False
+
+
+def move_assets_to_excluded_layer(context: Context, collections: List[Collection]) -> None:
+	"""Utility to move source collections to excluded layer to not be rendered.
+
+	Collections are unlinked from wherever they are parented in the view
+	layer, sub-collections of a moved collection are left nested.
+	"""
+	# Setup the exclude view layer
 	spawner_exclude_vl: LayerCollection = get_or_create_viewlayer(
 		context, SPAWNER_EXCLUDE)
 	spawner_exclude_vl.exclude = True
 
-	did_update_vl = False
+	moved_names = {grp.name for grp in collections if grp is not None}
 	for grp in collections:
-		if grp.name not in initial_view_coll.collection.children:
-			continue  # not linked, likely a sub-group not added to scn
+		if grp is None:
+			continue
+		# already moved, or nested under something that is/was moved
+		if layer_coll_is_under(spawner_exclude_vl, grp):
+			continue
+		if _ancestor_collection_moved(
+				context.view_layer.layer_collection, grp, moved_names):
+			continue  # travels with its parent collection being moved
+		# unlink at the data level from wherever it's currently parented
+		for _ in range(10):  # safety bound for multiple parent links
+			owner = find_layer_coll_owner(
+				context.view_layer.layer_collection, grp)
+			if owner is None:
+				break
+			owner.collection.children.unlink(grp)
 		spawner_exclude_vl.collection.children.link(grp)
-		initial_view_coll.collection.children.unlink(grp)
-		did_update_vl = True
-
-	if did_update_vl:
-		for vl_child in spawner_exclude_vl.children:
-			if vl_child.collection == grp:
-				vl_child.exclude = True
