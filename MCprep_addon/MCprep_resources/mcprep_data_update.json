@@ -6135,6 +6135,31 @@
 				0.614651,
 				0.089036
 			],
+			"pink_petals": [
+				0.227161,
+				0.614651,
+				0.089036
+			],
+			"pink_petals_1": [
+				0.227161,
+				0.614651,
+				0.089036
+			],
+			"pink_petals_2": [
+				0.227161,
+				0.614651,
+				0.089036
+			],
+			"pink_petals_3": [
+				0.227161,
+				0.614651,
+				0.089036
+			],
+			"pink_petals_4": [
+				0.227161,
+				0.614651,
+				0.089036
+			],
 			"pumpkin_stem": [
 				0.227161,
 				0.614651,
@@ -6407,7 +6432,9 @@
 		"Simple Villager (2.8+)",
 		"Glow Squid",
 		"Strider",
-		"Warden"
+		"Warden",
+		"Husk",
+		"Tropical Fish"
 	],
 	"non_color_options": [
 		"Non-Color",
