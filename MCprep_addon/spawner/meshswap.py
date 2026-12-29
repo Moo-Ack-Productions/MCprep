@@ -852,15 +852,21 @@ class MCPREP_OT_meshswap(bpy.types.Operator):
 			pre_colls = {coll.name for coll in util.collections()}
 
 			# special cases, make another list for this? number of variants can vary..
-			if name == "torch" or name == "Torch":
+			append_path = os.path.join(meshSwapPath, g_or_c)
+			if name.lower() == "torch":
 				for variant in (".1", ".2"):
-					if f"{name}{variant}" not in pre_colls:
-						util.bAppendLink(
-							os.path.join(meshSwapPath, g_or_c),
-							f"{name}{variant}", toLink)
+					if f"{name}{variant}" in pre_colls:
+						continue
+					util.bAppendLink(
+						append_path,
+						f"{name}{variant}",
+						toLink)
 
 			if name not in pre_colls:
-				util.bAppendLink(os.path.join(meshSwapPath, g_or_c), name, toLink)
+				util.bAppendLink(
+					append_path,
+					name,
+					toLink)
 
 			new_groups += [
 				coll for coll in util.collections()

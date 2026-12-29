@@ -863,12 +863,10 @@ def find_layer_coll_owner(
 
 def layer_coll_is_under(root: LayerCollection, coll: Collection) -> bool:
 	"""True if `coll` is anywhere within the LayerCollection `root` subtree"""
-	for child in root.children:
-		if child.collection == coll:
-			return True
-		if layer_coll_is_under(child, coll):
-			return True
-	return False
+	return any((
+		child.collection == coll or layer_coll_is_under(child, coll)
+			for child in root.children
+	))
 
 
 def _ancestor_collection_moved(
@@ -883,9 +881,10 @@ def _ancestor_collection_moved(
 		if child.collection == coll:
 			return under_moved  # found coll; ancestors = current path only
 		if child.collection.name in moved_names:
-			if _ancestor_collection_moved(
+			if not _ancestor_collection_moved(
 					child, coll, moved_names, True):
-				return True
+				continue
+			return True
 	return False
 
 
