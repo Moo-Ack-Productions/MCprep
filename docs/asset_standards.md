@@ -13,11 +13,11 @@ Treat the below steps as a checklist in a way to audit your own rig.
 
 - The most important QA test: use "install rig" in MCprep, and then test importing
    - There should be no errors, and materials should work, and the armature and everything should be there with no unexpected parented objects or "extras" coming in (e.g. custom bone shapes popping into the scene)
-   - Do this test in BOTH blender 2.80 and the latest stable release (e.g. 3.6 as on August 2023). 
+   - Do this test in BOTH blender 2.93 and the latest stable release (e.g. 3.6 as on August 2023). 
    - Make sure the rig still looks correct when posed or animated from all sides.
-- The blend file must be last saved in blender 2.80 OR have version partitioning across all versions of blender 2.80+
-  - NOT SAVING IN 2.80 WILL LIKELY BE THE MOST COMMON REASON A RIG WILL BE REJECTED / REQUESTED FOR UPDATES.
-  - This is important as we support 2.80+, so all rigs need to adhere to that
+- The blend file must be last saved in blender 2.93 OR have version partitioning across all versions of blender 2.93+
+  - NOT SAVING IN 2.93 WILL LIKELY BE THE MOST COMMON REASON A RIG WILL BE REJECTED / REQUESTED FOR UPDATES.
+  - This is important as we support 2.93+, so all rigs need to adhere to that
   - You can check the last version saved by opening the given blend file, going to the Script tab, and then typing this command into the Interactive Python Console: `bpy.data.version`, it should print out something like the screenshot below
   - Not sure what rig partitioning means? Take this as an example, and hopefully it clarifies:
     - `Warden - DigDanAnimates pre2.80.0.blend` Will be used by anything _before_ blender 2.80 (in other words, we'll be deleting this file soon!)

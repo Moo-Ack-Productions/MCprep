@@ -58,6 +58,12 @@
 		"spruce_leaves": [0.227161, 0.614651, 0.089036],
 		"mangrove_leaves": [0.227161, 0.614651, 0.089036],
 
+		"pink_petals": [0.227161, 0.614651, 0.089036],
+		"pink_petals_1": [0.227161, 0.614651, 0.089036],
+		"pink_petals_2": [0.227161, 0.614651, 0.089036],
+		"pink_petals_3": [0.227161, 0.614651, 0.089036],
+		"pink_petals_4": [0.227161, 0.614651, 0.089036],
+
 		"redstone_dust_dot": [0.3, 0, 0],
 		"redstone_dust_line0": [0.3, 0, 0],
 		"redstone_dust_line1": [0.3, 0, 0],
@@ -110,7 +116,9 @@
 	"Simple Villager (2.8+)",
 	"Glow Squid",
 	"Strider",
-	"Warden"
+	"Warden",
+	"Husk",
+	"Tropical Fish"
 ],
 "unspawnable_for_now": [
 	"banner",
@@ -128,7 +136,41 @@
 	"sunflower",
 	"water_still",
 	"water",
-	"conduit"
+	"conduit",
+	
+	"coral_fan",
+	"coral_wall_fan",
+	"cross_emissive",
+	"cross",
+	"crop",
+	"fence_side",
+	"fence_post",
+	"fence_inventory",
+	"leaves",
+	"outer_stairs",
+	"stairs",
+	"pressure_plate_up",
+	"pressure_plate_down",
+	"tinted_cross",
+	"wall_inventory",
+	"rail_curved",
+	"rail_flat",
+
+	"copper_chest",
+	"copper_golem_statue",
+	"decorated_pot",
+	"dried_ghast",
+	"end_gateway",
+	"exposed_copper_chest",
+	"exposed_copper_golem_statue",
+	"lava",
+	"mossy_carpet_side",
+	"oxidized_copper_chest",
+	"oxidized_copper_golem_statue",
+	"trapped_chest",
+	"weathered_copper_chest",
+	"weathered_copper_golem_statue"
+
 ],
 "make_real": [
 	"chest",

@@ -67,6 +67,7 @@ def main():
     blender_execs = get_blender_binaries()
     if not len(blender_execs):
         print("ERROR : No Blender exe paths found!")
+        sys.exit(1)
         return
 
     # Compile the addon
@@ -180,6 +181,7 @@ def output_results():
     """Reads in and prints out the csv of test results."""
     if not os.path.isfile(TEST_CSV_OUTPUTS):
         print("Could not find test results csv!")
+        sys.exit(1)
         return
     print(SPACER)
     with open(TEST_CSV_OUTPUTS, "r") as fopen:

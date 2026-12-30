@@ -848,21 +848,29 @@ class MCPREP_OT_meshswap(bpy.types.Operator):
 			g_or_c = 'Collection'
 
 		if groupSwap:
-			if name not in util.collections():
+			# Get prelist of groups/collections to check against afterwards
+			pre_colls = {coll.name for coll in util.collections()}
 
-				# Get prelist of groups/collections to check against afterwards
-				pre_colls = list(util.collections())
+			# special cases, make another list for this? number of variants can vary..
+			append_path = os.path.join(meshSwapPath, g_or_c)
+			if name.lower() == "torch":
+				for variant in (".1", ".2"):
+					if f"{name}{variant}" in pre_colls:
+						continue
+					util.bAppendLink(
+						append_path,
+						f"{name}{variant}",
+						toLink)
 
-				# special cases, make another list for this? number of variants can vary..
-				if name == "torch" or name == "Torch":
-					if f"{name}.1" not in pre_colls:
-						util.bAppendLink(os.path.join(meshSwapPath, g_or_c), f"{name}.1", toLink)
-					if f"{name}.2" not in pre_colls:
-						util.bAppendLink(os.path.join(meshSwapPath, g_or_c), f"{name}.2", toLink)
-				util.bAppendLink(os.path.join(meshSwapPath, g_or_c), name, toLink)
+			if name not in pre_colls:
+				util.bAppendLink(
+					append_path,
+					name,
+					toLink)
 
-				post_colls = list(util.collections())
-				new_groups += list(set(post_colls) - set(pre_colls))
+			new_groups += [
+				coll for coll in util.collections()
+				if coll.name not in pre_colls]
 
 			# set properties
 			for item in util.collections()[name].items():

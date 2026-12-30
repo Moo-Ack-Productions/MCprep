@@ -457,18 +457,24 @@ def geo_update_params(context: Context, effect: ListEffectsAssets, geo_mod: Node
 			value = geo_fields[inp.name]
 			if value == "CAMERA_OBJ":
 				env.log("Set cam for geonode input", vv_only=True)
-				geo_mod[geo_inp_id[inp.name]] = camera
+				_set_geo_input(geo_mod, geo_inp_id[inp.name], camera)
 			elif value == "FOLLOW_OBJ":
 				if not center_empty:
 					env.log("Geo Node effects: Center empty missing, not in preset!")
 				else:
 					env.log("Set follow for geonode input", vv_only=True)
-					geo_mod[geo_inp_id[inp.name]] = center_empty
+					_set_geo_input(geo_mod, geo_inp_id[inp.name], center_empty)
 			else:
 				env.log("Set {} for geonode input".format(inp.name), vv_only=True)
-				geo_mod[geo_inp_id[inp.name]] = value
+				_set_geo_input(geo_mod, geo_inp_id[inp.name], value)
 		# TODO: check if any socket name in json specified not found in node.
 
+def _set_geo_input(geo_mod, socket_name, value) -> None:
+	geo_props = getattr(geo_mod, "properties", None)
+	if geo_props and hasattr(geo_props, "inputs"): # Blender 5.2+
+		getattr(geo_props.inputs, socket_name).value = value
+	else:
+		geo_mod[socket_name] = value
 
 def geo_fields_from_json(effect: ListEffectsAssets, jpath: Path) -> dict:
 	"""Extract json values from a file for a given effect.
