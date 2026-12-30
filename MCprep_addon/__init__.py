@@ -42,7 +42,7 @@ bl_info = {
 	"name": "MCprep",
 	"category": "Object",
 	"version": (3, 6, 4),
-	"blender": (2, 80, 3),
+	"blender": (2, 93, 0),
 	"location": "3D window toolshelf > MCprep tab",
 	"description": "Minecraft workflow addon for rendering and animation",
 	"warning": "",
