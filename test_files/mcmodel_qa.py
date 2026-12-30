@@ -73,7 +73,7 @@ def check_models(context):
 		else:
 			bpy.ops.object.delete(use_global=True)
 
-		if MAX_CHECK > 0 and MAX_CHECK <= index:
+		if 0 < MAX_CHECK <= index:
 			break
 
 	print("Succeeded: {}, failed: {}".format(
